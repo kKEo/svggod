@@ -4,6 +4,7 @@ pub mod docs;
 pub mod edit;
 pub mod examples;
 pub mod fix;
+pub mod import;
 pub mod inspect;
 pub mod preview;
 pub mod render;

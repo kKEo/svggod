@@ -266,6 +266,7 @@ fn damaged_specs_never_panic() {
     }
     let mut all = seeds("examples", "yaml");
     all.extend(seeds("tests/fixtures/gallery", "yaml"));
+    all.extend(seeds("tests/fixtures/mermaid", "mmd"));
     hammer(all, "spec", try_spec);
 }
 

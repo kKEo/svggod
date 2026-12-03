@@ -91,6 +91,10 @@ If `svggod --version` fails, use the `install` skill first.
   is JSON. `svggod examples flow > x.yaml` without the flag writes JSON into the file. Use JSON
   only when you want to parse findings. Global flags such as `--format` and `--max-memory 256MB`
   go before or after the subcommand.
+- **A Mermaid source is read as it is.** `svggod render x.mmd -o x.svg` draws a `flowchart`,
+  `sequenceDiagram` or `stateDiagram`; `svggod import x.mmd -o x.yaml --format text` gives the
+  spec to keep and edit. What the spec cannot say (styles, `alt`/`loop` frames) is listed as
+  left out. A wide `LR` flowchart may fail with `too-wide`: import it and set `direction: down`.
 - **Two edges between the same pair need their own `id`** (long form), or the render fails with
   `duplicate-id`. This is common in a `sequence`, where the same two participants exchange
   several messages.

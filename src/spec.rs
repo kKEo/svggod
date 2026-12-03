@@ -390,8 +390,12 @@ fn list<'a>(map: &'a Map<String, Value>, key: &str) -> Result<&'a [Value], AppEr
     }
 }
 
-/// Read a YAML or JSON spec into a generic document.
+/// Read a YAML or JSON spec, or a Mermaid diagram, into a generic document.
 pub fn read_document(text: &str, name: &str) -> Result<Value, AppError> {
+    // A Mermaid source is translated to the same document a native spec gives.
+    if crate::mermaid::is_source(text, name) {
+        return Ok(crate::mermaid::translate(text, name)?.doc);
+    }
     let json = text.trim_start().starts_with('{');
     if json {
         serde_json::from_str(text).map_err(|e| AppError::input("malformed-spec", format!("{name} is not valid JSON: {e}.")).path(name))

@@ -9,7 +9,7 @@ use crate::config::{Loader, Profile, RuleSel};
 use crate::envelope::{AppError, EXIT_FINDINGS, EXIT_OK, EXIT_OUTPUT, Output};
 use crate::render::effort::Effort;
 use crate::render::keep::{Kept, Previous};
-use crate::{render, rules, spec};
+use crate::{mermaid, render, rules, spec};
 
 /// Where frame `n` of `output` goes: `fig/orders.svg` gives `fig/orders.2.svg`.
 fn frame_path(output: &str, n: usize) -> String {
@@ -121,7 +121,12 @@ pub fn run(file: &str, inline: Option<&str>, output: &str, theme: Option<&str>, 
         Some(t) => ("spec", t.to_string()),
         None => (file, read_input(file)?),
     };
-    let doc = spec::read_document(&text, file)?;
+    // A Mermaid source becomes a native spec first; what it says that the spec cannot is reported.
+    let translated = if mermaid::is_source(&text, file) { Some(mermaid::translate(&text, file)?) } else { None };
+    let doc = match &translated {
+        Some(t) => t.doc.clone(),
+        None => spec::read_document(&text, file)?,
+    };
     let parsed = spec::parse(&doc)?;
     if frames && parsed.steps.is_empty() {
         return Err(AppError::input("no-steps", format!("--frames draws one picture per step, and {file} has no 'steps'.")).path("steps").suggest(Some("Add steps to the spec, or drop --frames.".into())));
@@ -214,6 +219,11 @@ pub fn run(file: &str, inline: Option<&str>, output: &str, theme: Option<&str>, 
     if let Some((j, t)) = layout {
         r.json.insert("layout".into(), j);
         text_out.push_str(&t);
+    }
+    if let Some(t) = &translated {
+        r.json.insert("source".into(), json!("mermaid"));
+        r.json.insert("left_out".into(), super::import::left_out(t));
+        text_out.push_str(&super::import::summary(t));
     }
     if no_validate {
         r.json.insert("validated".into(), json!(false));

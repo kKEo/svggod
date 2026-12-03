@@ -1,0 +1,15 @@
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant A as App
+    participant S as Auth service
+    U->>A: enter password
+    A->>+S: verify
+    alt password ok
+        S-->>-A: token
+        A-->>U: signed in
+    else wrong password
+        S-->>A: refused
+        A-->>U: try again
+    end
+    Note right of S: Tokens last one hour

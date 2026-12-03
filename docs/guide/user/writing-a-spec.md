@@ -177,6 +177,24 @@ svggod examples
 svggod examples flow --format text > my-diagram.yaml
 ```
 
+## Start from a Mermaid diagram
+
+If you already have a diagram written in Mermaid, SVGGod can draw it as it is:
+
+```bash
+svggod render orders.mmd -o orders.svg
+```
+
+This works for flowcharts (`flowchart`, `graph`), `sequenceDiagram` and `stateDiagram`. The diagram is translated to a spec first, so it gets the same layout, themes and checks as any other. Things a spec cannot say, such as colours, `loop` and `alt` frames or activation bars, are left out, and the report lists each of them with its line.
+
+To keep the result and change it from then on, turn it into a spec once:
+
+```bash
+svggod import orders.mmd -o orders.yaml
+```
+
+The comments at the top of the YAML say what was left out. Other Mermaid diagram types are not read.
+
 ## Read the format yourself
 
 SVGGod can print the exact format it accepts, as a JSON Schema:

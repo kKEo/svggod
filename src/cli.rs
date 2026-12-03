@@ -85,7 +85,7 @@ pub enum Command {
     /// Compile a spec to SVG and validate the result
     #[command(after_help = "Example:\n  svggod render fig/orders.yaml -o fig/orders.svg")]
     Render {
-        /// Diagram spec, YAML or JSON; - reads stdin
+        /// Diagram spec, YAML or JSON, or a Mermaid diagram; - reads stdin
         #[arg(value_name = "SPEC")]
         spec: String,
         /// Where to write the SVG; - writes it to stdout in place of the report
@@ -288,6 +288,19 @@ pub enum Command {
         #[arg(value_name = "NAME")]
         name: Option<String>,
     },
+    /// Translate a Mermaid diagram to a native spec
+    #[command(after_help = "Example:\n  svggod import fig/orders.mmd -o fig/orders.yaml")]
+    Import {
+        /// Mermaid source: a flowchart, sequenceDiagram or stateDiagram; - reads stdin
+        #[arg(value_name = "FILE")]
+        file: String,
+        /// Where to write the spec [default: the report carries it; --format text prints it]
+        #[arg(short = 'o', value_name = "OUT")]
+        output: Option<String>,
+        /// Replace an existing output file
+        #[arg(long)]
+        force: bool,
+    },
     /// List the built-in themes, start a theme of your own, or check one
     #[command(after_help = "Example:\n  svggod theme init themes/acme --from paper")]
     Theme {
@@ -337,11 +350,12 @@ impl Command {
             Command::Examples { .. } => "examples",
             Command::Describe { .. } => "describe",
             Command::Docs { .. } => "docs",
+            Command::Import { .. } => "import",
             Command::Theme { .. } => "theme",
         }
     }
 }
 
-pub const COMMANDS: &[&str] = &["render", "validate", "inspect", "preview", "edit", "fix", "mcp", "schema", "rules", "examples", "describe", "docs", "theme"];
+pub const COMMANDS: &[&str] = &["render", "validate", "inspect", "preview", "edit", "fix", "mcp", "schema", "rules", "examples", "describe", "docs", "import", "theme"];
 /// Specified commands that are not built yet.
 pub const PLANNED: &[&str] = &[];

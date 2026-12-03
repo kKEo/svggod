@@ -280,6 +280,36 @@ svggod examples minimal --format text > first.yaml
 
 Without a name, each example is listed with its diagram type and one line about what it shows. With a name, the JSON envelope carries the spec text in `examples[0].spec`, and `--format text` prints the spec alone. An unknown name is exit 2 (`unknown-example`) with a hint. The tests render every example in both themes under the `strict` profile and require zero findings, so each one is a safe starting point.
 
+## import
+
+Translates a Mermaid diagram to a native spec. Experimental: the subset below is what the spike for Mermaid as a source covers.
+
+```bash
+svggod import fig/orders.mmd -o fig/orders.yaml
+svggod import fig/orders.mmd --format text
+svggod render fig/orders.mmd -o fig/orders.svg
+```
+
+| Argument or flag | Meaning | Default |
+|---|---|---|
+| `FILE` | A Mermaid source; `-` reads stdin | required |
+| `-o OUT` | Where to write the spec, as YAML | the envelope carries it; `--format text` prints it |
+| `--force` | Replace an existing `OUT` | off |
+
+`render`, `describe` and the library read a Mermaid source directly: the text is translated to the native spec and then checked and drawn like any other, so the theme, the layout and the rules are the same. A source is taken as Mermaid when its first line that is not blank, a `%%` comment or front matter opens with a Mermaid diagram type, or when the file is named `.mmd` or `.mermaid`. `import` is for keeping the result: from then on the YAML is the source, and `edit` works on it (`edit` on a Mermaid file is exit 3, `mermaid-source`).
+
+| Mermaid | Becomes |
+|---|---|
+| `flowchart`, `graph` | `diagram: flow`. `LR` and `RL` are `direction: right`; `TB`, `TD` and `BT` are `direction: down`. `[(text)]` is a `datastore`, `{text}` a `decision`, every other shape a `box`. `-->` is a call, `-.->` asynchronous, `---` a line with no arrowhead, `<-->` an arrow at both ends; `-->\|text\|` and `-- text -->` label the edge; chains and `A & B --> C` are expanded. A `subgraph` is a group, and an edge may name it |
+| `sequenceDiagram` | `diagram: sequence`. `participant` and `actor` (with `as`) are the lifelines; `->>` is a call, `-->>` and `-)` asynchronous, `->` and `-->` lines with no arrowhead. A `Note` is attached to its participant |
+| `stateDiagram`, `stateDiagram-v2` | `diagram: state`. `[*]` is the start or the end marker of its scope; `state X { ... }` is a group; `<<choice>>` is a `decision`; `X: text` and `state "text" as X` give the label; `note right of X` is a note |
+
+Ids are made lowercase with hyphens (`my_Node` becomes `my-node`); two names that come to the same id are told apart by a number, and so are parallel edges. The title is the front matter `title`, else `accTitle`, else the file name. Text longer than the spec allows is cut and ends in `…`.
+
+What Mermaid says and the spec cannot is left out and listed, each kind once with the first line that has it: in the envelope as `left_out` (`line`, `what`), in the YAML as comments at the top, and after `render` in the text report. This covers colours and styles (`style`, `classDef`, `class`, `linkStyle`), `click`, thick and invisible links, circle and cross link ends, frames around messages (`loop`, `alt`, `opt`, `par`), activation bars, `autonumber`, and parallel regions of a state. The envelope also carries `from`, `diagram`, `title`, `counts`, `spec` (the spec as data) and `yaml`.
+
+A line that cannot be read is exit 3 (`invalid-mermaid`, with the line number); any other Mermaid diagram type is exit 3 (`unsupported-mermaid`); more than 5000 nodes, groups or edges is `diagram-too-large`. A wide left-to-right flowchart can fail with `too-wide`, as a native spec would: Mermaid has no width limit and the spec does.
+
 ## theme
 
 Lists the built-in themes, starts a theme folder, and checks one. A theme sets colours, font, text sizes, line widths and corner radii; the file format is in [Themes](themes.md).

@@ -89,6 +89,7 @@ mod envelope;
 mod fix;
 #[cfg(feature = "cli")]
 mod mcp;
+mod mermaid;
 #[cfg(feature = "cli")]
 #[cfg_attr(docsrs, doc(cfg(feature = "cli")))]
 pub mod memory;

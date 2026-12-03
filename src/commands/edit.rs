@@ -36,6 +36,9 @@ pub fn run(file: &str, set: &[String], ops_arg: Option<&str>, inline: Option<&se
 
     if !src.trim_start().starts_with('<') {
         // A diagram spec: change it as data, check it still renders, and report what the drawing would say.
+        if crate::mermaid::is_source(&src, file) {
+            return Err(AppError::input("mermaid-source", format!("{file} is a Mermaid diagram; edit works on a native spec.")).path(file).suggest(Some(format!("Translate it first: svggod import {file} -o spec.yaml"))));
+        }
         let mut doc = spec::read_document(&src, file)?;
         let edited = spec_edit::edit(&src, &mut doc, &list)?;
         let parsed = spec::parse(&doc)?;

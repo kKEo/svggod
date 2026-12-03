@@ -219,7 +219,7 @@ fn malformed_xml_is_a_finding_for_validate_and_an_input_error_for_inspect() {
 
 #[test]
 fn r6_help_is_short_and_has_an_example() {
-    for args in [vec!["--help"], vec!["render", "--help"], vec!["validate", "--help"], vec!["inspect", "--help"], vec!["preview", "--help"], vec!["edit", "--help"], vec!["fix", "--help"], vec!["mcp", "--help"], vec!["schema", "--help"], vec!["rules", "--help"], vec!["examples", "--help"], vec!["describe", "--help"], vec!["docs", "--help"]] {
+    for args in [vec!["--help"], vec!["render", "--help"], vec!["validate", "--help"], vec!["inspect", "--help"], vec!["preview", "--help"], vec!["edit", "--help"], vec!["fix", "--help"], vec!["mcp", "--help"], vec!["schema", "--help"], vec!["rules", "--help"], vec!["examples", "--help"], vec!["describe", "--help"], vec!["docs", "--help"], vec!["import", "--help"]] {
         let r = run(&args);
         assert_eq!(r.code, 0);
         let lines = r.stdout.lines().count();
@@ -2587,4 +2587,57 @@ fn the_memory_limit_comes_from_the_flag_then_the_environment() {
     let var = run_env(dir.path(), &["validate", "big.svg", "--format", "json"], Some("lots"));
     assert_eq!(var.code, 2);
     assert!(var.json()["error"]["message"].as_str().unwrap().starts_with("SVGGOD_MAX_MEMORY: "));
+}
+
+// ---- Mermaid as a source (issue 12)
+
+#[test]
+fn mermaid_sources_render_like_specs_and_say_what_was_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, diagram) in [("orders", "flow"), ("sign-in", "sequence"), ("order-states", "state")] {
+        let src = format!("tests/fixtures/mermaid/{name}.mmd");
+        let out = dir.path().join(format!("{name}.svg"));
+        let r = run(&["render", &src, "-o", out.to_str().unwrap(), "--profile", "strict", "--embed-spec", "--format", "json"]);
+        assert_eq!(r.code, 0, "{name}: {}", r.stdout);
+        let v = r.json();
+        assert_eq!(v["source"], "mermaid");
+        assert_eq!(v["summary"]["errors"], 0, "{name}");
+        assert!(v["left_out"].is_array());
+        // The drawing carries the native spec, not the Mermaid text.
+        let d = run(&["describe", out.to_str().unwrap(), "--format", "json"]).json();
+        assert_eq!(d["spec"]["diagram"], diagram, "{name}");
+    }
+}
+
+#[test]
+fn import_gives_a_spec_that_renders_the_same_drawing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (yaml, a, b) = (dir.path().join("orders.yaml"), dir.path().join("a.svg"), dir.path().join("b.svg"));
+    let r = run(&["import", "tests/fixtures/mermaid/orders.mmd", "-o", yaml.to_str().unwrap(), "--format", "json"]);
+    assert_eq!(r.code, 0, "{}", r.stdout);
+    let v = r.json();
+    assert_eq!(v["from"], "mermaid");
+    assert_eq!(v["diagram"], "flow");
+    assert_eq!(v["left_out"].as_array().unwrap().len(), 2);
+    assert_eq!(fs::read_to_string(&yaml).unwrap(), v["yaml"].as_str().unwrap());
+    assert_eq!(run(&["render", yaml.to_str().unwrap(), "-o", a.to_str().unwrap()]).code, 0);
+    assert_eq!(run(&["render", "tests/fixtures/mermaid/orders.mmd", "-o", b.to_str().unwrap()]).code, 0);
+    assert_eq!(fs::read(&a).unwrap(), fs::read(&b).unwrap());
+    // A second import does not overwrite the spec, which may have been changed by hand since.
+    assert_eq!(run(&["import", "tests/fixtures/mermaid/orders.mmd", "-o", yaml.to_str().unwrap()]).code, 4);
+}
+
+#[test]
+fn mermaid_is_read_from_stdin_and_its_errors_are_input_errors() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let r = run_in(here, &["render", "-", "-o", "-", "--no-validate"], Some("graph LR\n  A[Browser] --> B[API]\n"));
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("<svg") && r.stdout.contains("Browser"));
+    let r = run_in(here, &["import", "-", "--format", "json"], Some("classDiagram\n  A <|-- B\n"));
+    assert_eq!(r.code, 3);
+    assert_eq!(r.json()["error"]["code"], "unsupported-mermaid");
+    let r = run_in(here, &["import", "-", "--format", "json"], Some("flowchart LR\n  A --> B\n  C[open --> D\n"));
+    assert_eq!(r.json()["error"]["code"], "invalid-mermaid");
+    let r = run(&["edit", "tests/fixtures/mermaid/orders.mmd", "--set", "#api.label=X", "--dry-run", "--format", "json"]);
+    assert_eq!(r.json()["error"]["code"], "mermaid-source");
 }

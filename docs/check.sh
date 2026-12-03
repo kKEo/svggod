@@ -27,7 +27,7 @@ sys.exit(1 if bad else 0)
 PY
 
 ref="$guide/operator"
-for cmd in render validate inspect preview edit fix schema rules examples describe docs theme mcp; do
+for cmd in render validate inspect preview edit fix schema rules examples describe docs import theme mcp; do
   grep -rqw -- "svggod $cmd" "$ref" || { echo "operator book never mentions: svggod $cmd"; fail=1; }
 done
 for tool in render validate inspect preview edit fix schema rules examples describe docs theme_list theme_init theme_check; do

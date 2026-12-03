@@ -6,9 +6,9 @@ The stage has three steps, all in `src/spec.rs`.
 
 ## 1. Read the document
 
-`read_document` (`src/spec.rs:219-230`) decides the format by the first character: if the text starts with `{` after leading whitespace it is parsed as JSON, otherwise as YAML. A file that does not parse is rejected with the error code `malformed-spec` and the parser's message.
+`read_document` (`src/spec.rs:219-230`) decides the format by the first character: if the text starts with `{` after leading whitespace it is parsed as JSON, otherwise as YAML. A file that does not parse is rejected with the error code `malformed-spec` and the parser's message. Before that, a text that opens with a Mermaid diagram type, or a file named `.mmd` or `.mermaid`, is translated to the same document by `src/mermaid.rs` (see [import](../reference/commands.md#import)).
 
-The spec can come from a file or from standard input (`-`). The file extension does not matter.
+The spec can come from a file or from standard input (`-`). The file extension does not matter, except that `.mmd` and `.mermaid` mark a Mermaid source.
 
 ## 2. Check structure and values
 

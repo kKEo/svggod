@@ -1,0 +1,12 @@
+stateDiagram-v2
+    [*] --> Draft
+    Draft --> Placed: submit
+    state Placed {
+        [*] --> AwaitingPayment
+        AwaitingPayment --> Paid: payment ok
+    }
+    Placed --> Cancelled: payment failed
+    Placed --> Shipped: dispatch
+    Shipped --> [*]: delivered
+    Cancelled --> [*]
+    note right of Draft: Not yet sent

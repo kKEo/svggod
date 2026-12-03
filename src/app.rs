@@ -121,6 +121,7 @@ pub(crate) fn execute(cli: &Cli, env: &Env) -> Result<Output, AppError> {
         Command::Examples { name } => commands::examples::run(name.as_deref()),
         Command::Describe { file, short } => commands::describe::run(file, *short),
         Command::Docs { paths, check, assets, theme, force, interactive } => commands::docs::run(paths, *check, assets, theme.as_deref(), *force, *interactive, loader.as_mut().unwrap(), profile, &paint),
+        Command::Import { file, output, force } => commands::import::run(file, output.as_deref(), *force),
         Command::Theme { action } => match action {
             cli::ThemeAction::List => commands::theme::list(),
             cli::ThemeAction::Init { dir, from, force } => commands::theme::init(dir, from, *force),

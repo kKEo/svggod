@@ -1,0 +1,16 @@
+---
+title: Order placement
+---
+flowchart TB
+    %% a typical README flowchart
+    U([Customer]) --> W[Storefront]
+    W -->|POST /orders| API{{Order API}}
+    subgraph backend [Back end]
+        API --> V{Stock ok?}
+        V -- yes --> DB[(Orders DB)]
+        V -. no .-> R[Reject order]
+        DB ==> Q[/Fulfilment queue/]
+    end
+    R --> W
+    classDef hot fill:#f96
+    class API hot
