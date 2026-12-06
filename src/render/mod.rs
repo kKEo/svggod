@@ -268,6 +268,21 @@ pub(crate) struct Label {
     pub text: String,
 }
 
+/// A frame round the messages of a sequence diagram, placed.
+#[derive(Clone)]
+pub(crate) struct FrameBox {
+    pub rect: Rect,
+    /// Where the tab round the corner word ends; a plain frame has no tab.
+    pub tab: Option<f64>,
+    /// The patch behind the corner word and the condition, which hides the lifelines under them.
+    pub head: Option<Rect>,
+    /// Each section: the height of its dividing line, and the patch behind its condition.
+    pub sections: Vec<(f64, Option<Rect>)>,
+}
+
+/// How tall the band at the top of a frame is: its corner word and its condition.
+pub(crate) const FRAME_HEAD: f64 = 20.0;
+
 /// Everything placed and ready to write.
 pub(crate) struct Drawn {
     geo: Geometry,
@@ -276,6 +291,8 @@ pub(crate) struct Drawn {
     leaders: Vec<Option<(Point, Point)>>,
     /// Sequence diagrams only: the line under each node's header.
     lifelines: Vec<Option<(Point, Point)>>,
+    /// Sequence diagrams only: the frames round messages.
+    frames: Vec<FrameBox>,
     /// Timelines only: what each node carries on the axis, and the axis itself.
     marks: Vec<Vec<Mark>>,
     axis: Vec<(Point, Point)>,
@@ -300,12 +317,24 @@ impl Drawn {
         for l in self.axis.iter_mut() {
             *l = (l.0 + v, l.1 + v);
         }
+        shift_frames(&mut self.frames, v);
         for mark in self.marks.iter_mut().flatten() {
             match mark {
                 Mark::Stem(a, b) => (*a, *b) = (*a + v, *b + v),
                 Mark::Dot(c) => *c += v,
                 Mark::When { at, .. } => *at += v,
             }
+        }
+    }
+}
+
+fn shift_frames(frames: &mut [FrameBox], v: Vec2) {
+    for f in frames {
+        f.rect = f.rect + v;
+        f.tab = f.tab.map(|x| x + v.x);
+        f.head = f.head.map(|r| r + v);
+        for s in f.sections.iter_mut() {
+            *s = (s.0 + v.y, s.1.map(|r| r + v));
         }
     }
 }
@@ -684,11 +713,11 @@ fn connect(spec: &Spec, m: &Measured, mut geo: Geometry, budget: &Budget, shapes
         leaders.push(Some(line));
     }
 
-    Ok(fit(geo, routes, labels, leaders, vec![None; spec.nodes.len()]))
+    Ok(fit(geo, routes, labels, leaders, vec![None; spec.nodes.len()], Vec::new()))
 }
 
 /// Fit the canvas to everything drawn, with a margin that scales down for small diagrams.
-pub(crate) fn fit(mut geo: Geometry, mut routes: Vec<Vec<Point>>, mut labels: Vec<Option<Label>>, mut leaders: Vec<Option<(Point, Point)>>, mut lifelines: Vec<Option<(Point, Point)>>) -> Drawn {
+pub(crate) fn fit(mut geo: Geometry, mut routes: Vec<Vec<Point>>, mut labels: Vec<Option<Label>>, mut leaders: Vec<Option<(Point, Point)>>, mut lifelines: Vec<Option<(Point, Point)>>, mut frames: Vec<FrameBox>) -> Drawn {
     let all = |geo: &Geometry| geo.nodes.iter().chain(&geo.groups).chain(geo.notes.iter().flatten()).copied().reduce(|a, b| a.union(b)).unwrap_or(Rect::ZERO);
     let mut b = all(&geo);
     for l in lifelines.iter().flatten() {
@@ -701,6 +730,9 @@ pub(crate) fn fit(mut geo: Geometry, mut routes: Vec<Vec<Point>>, mut labels: Ve
     }
     for l in labels.iter().flatten() {
         b = b.union(l.rect);
+    }
+    for f in &frames {
+        b = b.union(f.rect);
     }
     let (left, top) = ((b.x0 / 8.0).floor() * 8.0, (b.y0 / 8.0).floor() * 8.0);
     let (cw, ch) = (layout::up(b.x1 - left, 8.0), layout::up(b.y1 - top, 8.0));
@@ -724,7 +756,8 @@ pub(crate) fn fit(mut geo: Geometry, mut routes: Vec<Vec<Point>>, mut labels: Ve
     for l in leaders.iter_mut().chain(lifelines.iter_mut()).flatten() {
         *l = (l.0 + shift, l.1 + shift);
     }
-    Drawn { geo, routes, labels, leaders, lifelines, marks: Vec::new(), axis: Vec::new(), size: (cw + 2.0 * mx, ch + 2.0 * my) }
+    shift_frames(&mut frames, shift);
+    Drawn { geo, routes, labels, leaders, lifelines, frames, marks: Vec::new(), axis: Vec::new(), size: (cw + 2.0 * mx, ch + 2.0 * my) }
 }
 
 struct Writer {
@@ -1029,6 +1062,33 @@ fn draw(spec: &Spec, opt: &Options, prev: Option<&keep::Previous>) -> Result<(St
             }
         }
         wr.close(n.link.as_deref());
+    }
+    // Frames round messages: over the lifelines, under the messages.
+    for (f, fb) in d.frames.iter().enumerate() {
+        let fr = &spec.frames[f];
+        let ink = if spec.frame_in_focus(f) { &theme.text } else { &theme.muted };
+        let (r, mid) = (fb.rect, fb.rect.y0 + 1.0 + FRAME_HEAD / 2.0);
+        let patch = |wr: &mut Writer, p: Rect| wr.out.push_str(&format!("    <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n", fmt(p.x0), fmt(p.y0), fmt(p.width()), fmt(p.height()), theme.background));
+        wr.out.push_str(&format!("  <g id=\"frame-{}\">\n", f + 1));
+        wr.out.push_str(&format!("    <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>\n", fmt(r.x0), fmt(r.y0), fmt(r.width()), fmt(r.height()), theme.muted, fmt(theme.thin)));
+        if let Some(head) = fb.head {
+            patch(&mut wr, head);
+        }
+        if let Some(tab) = fb.tab {
+            wr.out.push_str(&format!("    <path d=\"M{} L{} L{} L{}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\"/>\n", p2(tab, r.y0), p2(tab, r.y0 + FRAME_HEAD - 6.0), p2(tab - 6.0, r.y0 + FRAME_HEAD), p2(r.x0, r.y0 + FRAME_HEAD), theme.muted, fmt(theme.thin)));
+            wr.text("    ", &[fr.kind.word().to_string()], r.x0 + 8.0, mid, small, small_lead, &theme.muted, "start");
+        }
+        if let Some(label) = &fr.label {
+            wr.text("    ", &[layout::guard(label)], fb.tab.unwrap_or(r.x0) + 8.0, mid, small, small_lead, ink, "start");
+        }
+        for (k, (y, back)) in fb.sections.iter().enumerate() {
+            wr.out.push_str(&format!("    <line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"{}\" stroke-width=\"{}\" stroke-dasharray=\"6 4\"/>\n", fmt(r.x0), fmt(*y), fmt(r.x1), fmt(*y), theme.muted, fmt(theme.thin)));
+            if let (Some(back), Some(label)) = (back, &fr.sections[k].label) {
+                patch(&mut wr, *back);
+                wr.text("    ", &[layout::guard(label)], r.x0 + 8.0, y + 1.0 + FRAME_HEAD / 2.0, small, small_lead, ink, "start");
+            }
+        }
+        wr.out.push_str("  </g>\n");
     }
     for (i, e) in spec.edges.iter().enumerate() {
         let pts = &d.routes[i];

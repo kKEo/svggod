@@ -314,6 +314,12 @@ pub fn patch(src: &str, op: &Op, before: &Value, after: &Value) -> Option<String
             for n in root.get("notes").map(|l| l.items()).unwrap_or(&[]) {
                 spots.extend(n.get("attach"));
             }
+            for f in root.get("frames").map(|l| l.items()).unwrap_or(&[]) {
+                spots.extend(["first", "last"].iter().filter_map(|k| f.get(k)));
+                for s in f.get("sections").map(|l| l.items()).unwrap_or(&[]) {
+                    spots.extend(s.get("first"));
+                }
+            }
             let mut hits: Vec<(usize, usize)> = spots.iter().filter(|s| s.text() == Some(old.as_str())).filter_map(|s| Some((s.start(), s.end()?))).collect();
             hits.sort();
             hits.dedup();

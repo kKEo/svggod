@@ -1,7 +1,7 @@
 //! A diagram in words: what a reader who cannot see the picture needs to be told.
 
 use crate::envelope::AppError;
-use crate::spec::{Arrow, Diagram, Direction, EdgeStyle, Kind, Ref, Spec};
+use crate::spec::{Arrow, Diagram, Direction, EdgeStyle, FrameKind, Kind, Ref, Spec};
 
 fn type_name(d: Diagram) -> &'static str {
     match d {
@@ -26,6 +26,26 @@ fn name(spec: &Spec, id: &str) -> String {
         Some(Ref::Group(g)) => spec.groups[g].label.clone().unwrap_or_else(|| spec.groups[g].id.clone()),
         Some(Ref::Edge(e)) => format!("{} to {}", name(spec, &spec.edges[e].from), name(spec, &spec.edges[e].to)),
         None => id.to_string(),
+    }
+}
+
+/// How a frame, or a later section of one, is announced above its messages.
+fn frame_phrase(kind: FrameKind, label: Option<&str>, opening: bool) -> String {
+    let lead = match (kind, opening) {
+        (FrameKind::Loop, _) => "Repeated",
+        (FrameKind::Alt, true) => "Either",
+        (FrameKind::Alt, false) => "Or",
+        (FrameKind::Opt, _) => "Only sometimes",
+        (FrameKind::Par, true) => "At the same time",
+        (FrameKind::Par, false) => "And at the same time",
+        (FrameKind::Critical, true) => "Critical part",
+        (FrameKind::Critical, false) => "If that fails",
+        (FrameKind::Break, _) => "Stops here",
+        (FrameKind::Plain, _) => "Together",
+    };
+    match label {
+        Some(l) => format!("{lead} ({l})"),
+        None => lead.to_string(),
     }
 }
 
@@ -119,14 +139,30 @@ pub fn full(spec: &Spec) -> String {
             Diagram::State => "\nTransitions:\n",
             _ => "\nConnections:\n",
         });
+        // Frames open before their first message and close after their last, outermost first.
+        let mut order: Vec<usize> = (0..spec.frames.len()).collect();
+        order.sort_by_key(|f| (spec.frame_depth(*f), *f));
+        let mut depth = 0;
         for (e, edge) in spec.edges.iter().enumerate() {
+            for &f in &order {
+                let frame = &spec.frames[f];
+                let pad = "  ".repeat(depth);
+                if frame.first == e {
+                    out.push_str(&format!("{pad}- {}:\n", frame_phrase(frame.kind, frame.label.as_deref(), true)));
+                    depth += 1;
+                } else if let Some(s) = frame.sections.iter().find(|s| s.first == e) {
+                    let pad = "  ".repeat(depth.saturating_sub(1));
+                    out.push_str(&format!("{pad}- {}:\n", frame_phrase(frame.kind, s.label.as_deref(), false)));
+                }
+            }
             let style = match edge.style {
                 EdgeStyle::Sync => "",
                 EdgeStyle::Async => " [asynchronous]",
                 EdgeStyle::Dependency => " [dependency]",
             };
             let detail = edge.detail.as_ref().map(|d| format!(" - {d}")).unwrap_or_default();
-            out.push_str(&format!("- {}{style}{detail}\n", edge_phrase(spec, e)));
+            out.push_str(&format!("{}- {}{style}{detail}\n", "  ".repeat(depth), edge_phrase(spec, e)));
+            depth -= spec.frames.iter().filter(|f| f.last == e).count().min(depth);
         }
     }
     if !spec.notes.is_empty() {

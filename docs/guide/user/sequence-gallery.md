@@ -72,6 +72,41 @@ notes:
 
 ![A sequence diagram titled Card payment. Five lifelines: Shopper, Web shop, Payment service, Fraud screen and Card network. The web shop, payment service and fraud screen sit in a frame labelled Our platform. The shopper pays, the shop asks the payment service to charge 49.00 EUR, the service gets a low risk score from the fraud screen, is approved by the card network, records the payment in a message to itself, and answers paid back to the shop and a receipt to the shopper. A legend explains the solid and dashed arrows and the highlighted box.](images/sequence-payment.svg)
 
+## A choice and an early exit
+
+Frames say which messages belong together and why. Here an `alt` frame holds the two outcomes of the password check, with the second one under a dashed line, and a `break` frame inside it marks the message that ends the conversation.
+
+<!-- spec: sequence-signin -->
+```yaml
+version: 1
+diagram: sequence
+title: Signing in
+description: An app checks a password with the auth service; the two outcomes are framed as a choice, and a locked account ends the conversation early.
+nodes:
+  - { id: user, label: User, kind: actor }
+  - { id: app, label: App, kind: client }
+  - { id: auth, label: Auth service, kind: service }
+edges:
+  - { id: enter, from: user, to: app, label: enter password }
+  - { id: verify, from: app, to: auth, label: verify }
+  - { id: token, from: auth, to: app, label: token, style: async }
+  - { id: welcome, from: app, to: user, label: signed in, style: async }
+  - { id: refused, from: auth, to: app, label: refused, style: async }
+  - { id: count, from: app, to: app, label: count the failure }
+  - { id: locked, from: app, to: user, label: account locked, style: async }
+  - { id: retry, from: app, to: user, label: try again, style: async }
+frames:
+  - kind: alt
+    label: password ok
+    first: token
+    last: retry
+    sections:
+      - { first: refused, label: wrong password }
+  - { kind: break, label: third failure, first: locked, last: locked }
+```
+
+![A sequence diagram titled Signing in. Three lifelines: User, App and Auth service. The user enters a password and the app asks the auth service to verify it. A frame marked alt holds two branches. In the first, labelled password ok, the service returns a token and the app tells the user they are signed in. In the second, under a dashed line and labelled wrong password, the service refuses, the app counts the failure and tells the user to try again; inside this branch a smaller frame marked break, labelled third failure, holds the message account locked.](images/sequence-signin.svg)
+
 ## A walk-through
 
 Add `steps` and each step gets a number. The numbers appear on the participants and messages the step shows, and the sentences are listed under the picture. Use it when you want a reader to follow the story one part at a time.

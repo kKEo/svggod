@@ -16,6 +16,7 @@ next line. In JSON mode it is the `error` object of the envelope (`code`, `messa
 | `duplicate-id` | An id is used twice across nodes, groups and edges | Rename one; give parallel edges their own `id` |
 | `unknown-reference` | An edge end, note target or group member is not defined, or is one letter off a declared id | Fix the typo or declare the node |
 | `group-cycle`, `group-overlap` | Groups loop, or a node is in two groups that are not nested | Restructure the groups |
+| `frame-overlap` | Two frames of a sequence diagram share messages without one holding the other | Nest one in the other, or move a `first` or `last` |
 | `at-outside-free` | `at` on a node outside a `free` diagram | Remove `at` |
 | `too-wide` | Wider than `max_width` even at the tightest spacing | `direction: down`, shorter labels, fewer nodes per rank, or a larger `max_width` (up to 2000) |
 | `no-steps` | `--frames` on a spec without `steps` | Add steps or drop the flag |

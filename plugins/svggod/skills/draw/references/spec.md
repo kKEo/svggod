@@ -91,13 +91,30 @@ notes:
   `top`, `right` (default), `bottom` or `left`.
 - Ids are unique across nodes, groups and edges together.
 
+## Frames round messages (sequence only)
+
+```yaml
+frames:
+  - kind: alt                # loop, alt, opt, par, critical, break, plain (default)
+    label: password ok       # printed as [password ok]
+    first: token             # edge ids; a message without an id is `from--to`
+    last: try-again
+    sections:                # alt, par, critical only: the further branches
+      - { first: refused, label: wrong password }
+```
+
+- A frame holds the messages from `first` to `last` in `edges` order. Use one whenever messages
+  are repeated, optional or alternatives: without it they read as one straight run.
+- Frames may nest (6 deep, 50 in all) but not overlap in part (`frame-overlap`).
+- A frame has no id, so `steps`, `focus` and notes cannot name it.
+
 ## What each diagram type allows
 
 | Type | Layout | Rules |
 |---|---|---|
 | `flow` | Layered along `direction`; edges routed around boxes | Everything allowed |
 | `layers` | Each top-level group is a band; bands stack across the flow | Ungrouped nodes share an unframed first band |
-| `sequence` | Nodes are lifelines in spec order; edges are messages top to bottom in spec order | Edge ends must be nodes. A node may message itself |
+| `sequence` | Nodes are lifelines in spec order; edges are messages top to bottom in spec order | Edge ends must be nodes. A node may message itself. Only type with `frames` |
 | `state` | As `flow` | Default kind is `state`; `start` and `end` nodes take no label |
 | `timeline` | Nodes in spec order along an axis, each with `when` | Groups are phases and may not nest. No edges, no notes |
 | `compare` | Exactly two groups side by side | Every node belongs to one of the two groups; no other groups; no notes |

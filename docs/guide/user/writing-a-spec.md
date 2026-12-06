@@ -72,6 +72,7 @@ And this is the picture SVGGod draws from it:
 | `edges` | no | The arrows |
 | `groups` | no | Frames drawn around related boxes |
 | `notes` | no | Short callouts attached to a box, a group or an arrow |
+| `frames` | no | In a sequence diagram: a frame round some messages, such as a loop or a choice (see [Diagram types](diagram-types.md#sequence)) |
 | `steps`, `focus`, `legend`, `caption` | no | Words and markers that explain the picture (see [Explaining a diagram](explaining-a-diagram.md)) |
 
 > **Tip.** If you leave out `description`, SVGGod writes one for you from the diagram, for example "Flow diagram: browser to api (request)". Screen readers speak it. Your own sentence is usually better, because it can say why the diagram matters; write one in real specs.

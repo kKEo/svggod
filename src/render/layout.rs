@@ -97,6 +97,15 @@ pub struct Measured {
     pub group_label: Vec<f64>,
     /// Width and height of each edge label.
     pub edge_label: Vec<Option<(f64, f64)>>,
+    /// Sequence frames: the width of the corner word and of the condition after it.
+    pub frame_label: Vec<(f64, f64)>,
+    /// The width of each section's condition, per frame.
+    pub section_label: Vec<Vec<f64>>,
+}
+
+/// A frame's condition as it is printed: in square brackets, as UML writes a guard.
+pub fn guard(label: &str) -> String {
+    format!("[{label}]")
 }
 
 pub fn measure(spec: &Spec, t: &Tuning, theme: &Theme) -> Measured {
@@ -143,7 +152,10 @@ pub fn measure(spec: &Spec, t: &Tuning, theme: &Theme) -> Measured {
             (text.is_some() || badges > 0).then(|| (text.unwrap_or(0.0) + super::explain::badge_room(badges, text.is_some()), if badges > 0 { super::explain::BADGE } else { (asc + desc) * theme.small }))
         })
         .collect();
-    Measured { nodes, notes, group_label, edge_label }
+    let small = |s: &str| if s.is_empty() { 0.0 } else { text_width(s, theme.small, class) * (1.0 + RESERVE) };
+    let frame_label = spec.frames.iter().map(|f| (small(f.kind.word()), f.label.as_deref().map(|l| small(&guard(l))).unwrap_or(0.0))).collect();
+    let section_label = spec.frames.iter().map(|f| f.sections.iter().map(|s| s.label.as_deref().map(|l| small(&guard(l))).unwrap_or(0.0)).collect()).collect();
+    Measured { nodes, notes, group_label, edge_label, frame_label, section_label }
 }
 
 #[derive(Clone, Default, PartialEq)]

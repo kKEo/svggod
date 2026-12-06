@@ -24,6 +24,12 @@
     },
     "groups": { "type": "array", "items": { "$ref": "#/$defs/group" } },
     "notes": { "type": "array", "items": { "$ref": "#/$defs/note" } },
+    "frames": {
+      "description": "Sequence diagrams only: frames round runs of messages, such as a loop or the branches of a choice. Two frames are apart, or one holds the other; they nest at most 6 deep.",
+      "type": "array",
+      "maxItems": 50,
+      "items": { "$ref": "#/$defs/frame" }
+    },
     "steps": {
       "description": "An ordered walk-through. Each step is numbered; the things it shows carry its number, and the sentences are listed under the drawing.",
       "type": "array",
@@ -132,6 +138,30 @@
         "text": { "type": "string", "minLength": 1, "maxLength": 60 }
       },
       "oneOf": [{ "required": ["style"] }, { "required": ["kind"] }, { "required": ["emphasis"] }]
+    },
+    "frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["first", "last"],
+      "properties": {
+        "kind": { "enum": ["loop", "alt", "opt", "par", "critical", "break", "plain"], "default": "plain", "description": "The word in the frame's corner; a plain frame has none." },
+        "label": { "type": "string", "maxLength": 60, "description": "The condition, printed in square brackets." },
+        "first": { "$ref": "#/$defs/id", "description": "The id of the first message inside the frame." },
+        "last": { "$ref": "#/$defs/id", "description": "The id of the last message inside the frame; it may be the first." },
+        "sections": {
+          "description": "The further branches of an alt, par or critical frame, in order.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["first"],
+            "properties": {
+              "first": { "$ref": "#/$defs/id", "description": "The id of the message the section starts at." },
+              "label": { "type": "string", "maxLength": 60 }
+            }
+          }
+        }
+      }
     },
     "note": {
       "type": "object",

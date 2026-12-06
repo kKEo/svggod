@@ -34,7 +34,7 @@ These exist so that a file or a spec, whatever it holds, cannot decide how much 
 - **Width is the constraint.** A drawing wider than `max_width` (at most 2000) is first set more tightly and then rejected with `too-wide`. Height is unconstrained.
 - **Size limits on text:** titles up to 120 characters, labels 80, edge labels 40, group labels 60, notes 120.
 - **A spec is version 1 only.** `version: 1` is required and anything else is rejected.
-- **Sequence diagrams** join nodes only; a message cannot point at a group. They have no activation boxes, fragments or alternatives.
+- **Sequence diagrams** join nodes only; a message cannot point at a group. Frames round messages (`loop`, `alt`, `opt`, `par`, `critical`, `break`) are drawn, at most 50 of them and 6 deep; a frame has no id, takes no colour, and a long label makes it wider instead of wrapping. There are no activation boxes and no message numbers, and a note cannot be placed between two messages.
 
 ## Editing
 

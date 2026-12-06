@@ -94,6 +94,24 @@ This is a shortened version. The full example in the repository has five partici
 
 Dashed messages (`style: async`) are replies or fire-and-forget calls.
 
+To show that some messages are repeated, optional, or one of several outcomes, put a frame round them. A frame names its first and its last message by id, and says what it is with `kind`: `loop`, `opt` (may be skipped), `alt` (a choice), `par` (at the same time), `critical` or `break`. A choice lists its other branches under `sections`:
+
+```yaml
+edges:
+  - {id: verify, from: app, to: auth, label: verify}
+  - {id: token, from: auth, to: app, label: token, style: async}
+  - {id: refused, from: auth, to: app, label: refused, style: async}
+frames:
+  - kind: alt
+    label: password ok
+    first: token
+    last: refused
+    sections:
+      - {first: refused, label: wrong password}
+```
+
+Without the frame the reader sees "token" followed by "refused", as if both happened. Frames may sit inside one another, but may not overlap in part. The [sequence gallery](sequence-gallery.md) has a full example.
+
 More examples to copy: [Sequence gallery](sequence-gallery.md).
 
 ## Free

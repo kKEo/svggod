@@ -107,6 +107,55 @@ pub struct Note {
     pub side: Side,
 }
 
+/// What a frame round messages says about them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FrameKind {
+    Loop,
+    Alt,
+    Opt,
+    Par,
+    Critical,
+    Break,
+    Plain,
+}
+
+impl FrameKind {
+    /// The word printed in the frame's corner; a plain frame has none.
+    pub fn word(self) -> &'static str {
+        match self {
+            FrameKind::Loop => "loop",
+            FrameKind::Alt => "alt",
+            FrameKind::Opt => "opt",
+            FrameKind::Par => "par",
+            FrameKind::Critical => "critical",
+            FrameKind::Break => "break",
+            FrameKind::Plain => "",
+        }
+    }
+
+    /// Whether the frame may be split into sections: the branches of a choice, or things done side by side.
+    pub fn splits(self) -> bool {
+        matches!(self, FrameKind::Alt | FrameKind::Par | FrameKind::Critical)
+    }
+}
+
+/// A further part of a frame, from the message `first` to the next section or the frame's end.
+#[derive(Clone, Debug)]
+pub struct Section {
+    pub first: usize,
+    pub label: Option<String>,
+}
+
+/// Sequence diagrams: a frame round the messages from `first` to `last`, by their place in `edges`.
+#[derive(Clone, Debug)]
+pub struct Frame {
+    pub kind: FrameKind,
+    pub label: Option<String>,
+    pub first: usize,
+    pub last: usize,
+    pub sections: Vec<Section>,
+}
+
 /// One step of a walk-through: a sentence and the things it is about.
 #[derive(Clone, Debug)]
 pub struct Step {
@@ -146,6 +195,8 @@ pub struct Spec {
     pub edges: Vec<Edge>,
     pub groups: Vec<Group>,
     pub notes: Vec<Note>,
+    /// Sequence diagrams only, outermost first where frames nest.
+    pub frames: Vec<Frame>,
     pub steps: Vec<Step>,
     /// Things to keep at full strength while the rest is dimmed; empty dims nothing.
     pub focus: Vec<Ref>,
@@ -214,6 +265,17 @@ impl Spec {
         self.diagram == Diagram::Compare && !self.sides().iter().filter(|(g, _)| self.node_parent[node] != Some(*g)).any(|(_, ns)| ns.iter().any(|o| self.match_key(*o) == self.match_key(node)))
     }
 
+    /// How many frames hold frame `f`. Of two frames round the same messages, the one listed first is the outer.
+    pub fn frame_depth(&self, f: usize) -> usize {
+        let me = &self.frames[f];
+        self.frames.iter().enumerate().filter(|(g, o)| *g != f && o.first <= me.first && me.last <= o.last && ((o.first, o.last) != (me.first, me.last) || *g < f)).count()
+    }
+
+    /// Whether any message of frame `f` is drawn at full strength.
+    pub fn frame_in_focus(&self, f: usize) -> bool {
+        (self.frames[f].first..=self.frames[f].last).any(|e| self.in_focus(Ref::Edge(e)))
+    }
+
     /// Groups from the innermost outwards that hold a node or group.
     pub fn ancestors(&self, r: Ref) -> Vec<usize> {
         let mut out = Vec::new();
@@ -230,7 +292,7 @@ impl Spec {
     }
 }
 
-pub const ROOT_FIELDS: &[&str] = &["version", "diagram", "title", "description", "direction", "theme", "effort", "max_width", "nodes", "edges", "groups", "notes", "steps", "focus", "legend", "caption"];
+pub const ROOT_FIELDS: &[&str] = &["version", "diagram", "title", "description", "direction", "theme", "effort", "max_width", "nodes", "edges", "groups", "notes", "frames", "steps", "focus", "legend", "caption"];
 /// The widest a node may be asked to be, and the farthest from the origin it may be
 /// pinned. The drawing's size, and the memory to route its edges, grow with both.
 const MAX_NODE_WIDTH: f64 = 2000.0;
@@ -242,6 +304,13 @@ pub const GROUP_FIELDS: &[&str] = &["id", "label", "members", "detail", "link"];
 pub const STEP_FIELDS: &[&str] = &["text", "show"];
 pub const LEGEND_FIELDS: &[&str] = &["style", "emphasis", "kind", "text"];
 pub const MAX_STEPS: usize = 20;
+pub const FRAME_FIELDS: &[&str] = &["kind", "label", "first", "last", "sections"];
+pub const SECTION_FIELDS: &[&str] = &["first", "label"];
+pub const FRAME_KINDS: &[&str] = &["loop", "alt", "opt", "par", "critical", "break", "plain"];
+/// The most frames a sequence diagram may have, and how deep they may nest. Each level
+/// makes the drawing wider and taller.
+pub const MAX_FRAMES: usize = 50;
+pub const MAX_FRAME_DEPTH: usize = 6;
 pub const NOTE_FIELDS: &[&str] = &["attach", "text", "side"];
 const KINDS: &[&str] = &["box", "service", "client", "datastore", "queue", "actor", "external", "decision", "document", "state", "start", "end"];
 
@@ -684,6 +753,78 @@ pub fn parse(doc: &Value) -> Result<Spec, AppError> {
         }
     }
 
+    // ---- frames round the messages of a sequence diagram
+    let mut frames: Vec<Frame> = Vec::new();
+    let raw_frames = list(root, "frames")?;
+    if !raw_frames.is_empty() && diagram != Diagram::Sequence {
+        return Err(err("invalid-spec", "frames", "Frames go round the messages of a sequence diagram; this diagram has none.".into()).suggest(Some("Remove 'frames', or set 'diagram: sequence'. To frame nodes, use 'groups'.".into())));
+    }
+    if raw_frames.len() > MAX_FRAMES {
+        return Err(err("invalid-spec", "frames", format!("A spec has at most {MAX_FRAMES} frames; this one has {}.", raw_frames.len())).suggest(Some("Split the conversation over two diagrams.".into())));
+    }
+    for (i, v) in raw_frames.iter().enumerate() {
+        let p = format!("frames[{i}]");
+        let m = object(v, &p, FRAME_FIELDS)?;
+        let kind = match choice(m, &p, "kind", FRAME_KINDS)? {
+            Some("loop") => FrameKind::Loop,
+            Some("alt") => FrameKind::Alt,
+            Some("opt") => FrameKind::Opt,
+            Some("par") => FrameKind::Par,
+            Some("critical") => FrameKind::Critical,
+            Some("break") => FrameKind::Break,
+            _ => FrameKind::Plain,
+        };
+        let message = |m: &Map<String, Value>, p: &str, key: &str| -> Result<usize, AppError> {
+            let id = slug(m, p, key, true)?.unwrap();
+            let path = join(p, key);
+            match ids.get(&id) {
+                Some(Ref::Edge(e)) => Ok(*e),
+                Some(_) => Err(err("unknown-reference", &path, format!("{path} names '{id}', which is not a message; a frame runs from one edge id to another."))),
+                None => Err(err("unknown-reference", &path, format!("{path} names '{id}', which is not defined.")).suggest(did_you_mean(&id, ids.iter().filter(|(_, r)| matches!(r, Ref::Edge(_))).map(|(k, _)| k.as_str())))),
+            }
+        };
+        let (first, last) = (message(m, &p, "first")?, message(m, &p, "last")?);
+        if first > last {
+            return Err(err("invalid-spec", &join(&p, "last"), format!("{p} ends at '{}', which comes before its first message '{}' in 'edges'.", edges[last].id, edges[first].id)).suggest(Some("Swap 'first' and 'last', or put the messages in the order they happen.".into())));
+        }
+        let mut sections: Vec<Section> = Vec::new();
+        let raw_sections = match m.get("sections") {
+            None | Some(Value::Null) => &[][..],
+            Some(Value::Array(a)) => a,
+            Some(_) => return Err(err("invalid-spec", &join(&p, "sections"), format!("{p}.sections must be a list."))),
+        };
+        if !raw_sections.is_empty() && !kind.splits() {
+            return Err(err("invalid-spec", &join(&p, "sections"), format!("{p} has sections, which only an 'alt', 'par' or 'critical' frame has.")).suggest(Some("Set 'kind: alt' for branches of a choice, or remove 'sections'.".into())));
+        }
+        for (k, sv) in raw_sections.iter().enumerate() {
+            let sp = format!("{p}.sections[{k}]");
+            let sm = object(sv, &sp, SECTION_FIELDS)?;
+            let at = message(sm, &sp, "first")?;
+            let after = sections.last().map_or(first, |s| s.first);
+            if at <= after || at > last {
+                return Err(err("invalid-spec", &join(&sp, "first"), format!("{sp} starts at '{}'; a section starts after the one before it and inside its frame ('{}' to '{}').", edges[at].id, edges[first].id, edges[last].id)));
+            }
+            sections.push(Section { first: at, label: string(sm, &sp, "label", false, 0, 60)?.filter(|s| !s.trim().is_empty()) });
+        }
+        frames.push(Frame { kind, label: string(m, &p, "label", false, 0, 60)?.filter(|s| !s.trim().is_empty()), first, last, sections });
+    }
+    for (b, fb) in frames.iter().enumerate() {
+        for (a, fa) in frames.iter().enumerate().take(b) {
+            let apart = fa.last < fb.first || fb.last < fa.first;
+            let nested = (fa.first <= fb.first && fb.last <= fa.last) || (fb.first <= fa.first && fa.last <= fb.last);
+            if !apart && !nested {
+                return Err(err("frame-overlap", &format!("frames[{b}]"), format!("frames[{b}] ('{}' to '{}') and frames[{a}] ('{}' to '{}') overlap without one holding the other.", edges[fb.first].id, edges[fb.last].id, edges[fa.first].id, edges[fa.last].id)).suggest(Some("Make one frame hold all the messages of the other, or keep them apart.".into())));
+            }
+        }
+    }
+    for (f, me) in frames.iter().enumerate() {
+        // Of two frames round the same messages, the one listed first is the outer.
+        let depth = 1 + frames.iter().enumerate().filter(|(g, o)| *g != f && o.first <= me.first && me.last <= o.last && ((o.first, o.last) != (me.first, me.last) || *g < f)).count();
+        if depth > MAX_FRAME_DEPTH {
+            return Err(err("invalid-spec", &format!("frames[{f}]"), format!("frames[{f}] sits {depth} frames deep; the limit is {MAX_FRAME_DEPTH}.")));
+        }
+    }
+
     // ---- what each diagram type asks of the spec
     match diagram {
         Diagram::Timeline => {
@@ -788,5 +929,5 @@ pub fn parse(doc: &Value) -> Result<Spec, AppError> {
         Some(_) => return Err(err("invalid-spec", "legend", "legend must be true, false, or a list of entries.".into())),
     };
 
-    Ok(Spec { diagram, title, description, direction, theme, effort, max_width, nodes, edges, groups, notes, steps, focus, legend, caption, shown: None, node_parent, group_parent, ids })
+    Ok(Spec { diagram, title, description, direction, theme, effort, max_width, nodes, edges, groups, notes, frames, steps, focus, legend, caption, shown: None, node_parent, group_parent, ids })
 }

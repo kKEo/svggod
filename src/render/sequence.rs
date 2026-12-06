@@ -5,11 +5,16 @@ use kurbo::{Point, Rect};
 
 use super::layout::{self, Measured, PAD, PAD_LABEL, Tuning, up};
 use super::route::Dir;
-use super::{Drawn, Label, Shape, land};
+use super::{Drawn, FRAME_HEAD, FrameBox, Label, Shape, land};
 use crate::spec::{Ref, Spec};
 
 const STEP: f64 = 40.0;
 const LOOP: f64 = 32.0;
+/// Room a frame's top or a section's dividing line takes above the message it starts at.
+const OPEN: f64 = 24.0;
+/// From the last message of a frame to its bottom, and from there to the bottom of a frame round it.
+const CLOSE: f64 = 16.0;
+const CLOSE_STEP: f64 = 8.0;
 
 /// Lifelines keep the spec's order, except that the members of a group stay together.
 fn order(spec: &Spec) -> Vec<usize> {
@@ -40,6 +45,33 @@ fn order(spec: &Spec) -> Vec<usize> {
         }
     }
     out
+}
+
+/// One thing on the way down the lifelines: the room kept above its line, and how far
+/// below that line it reaches.
+struct Row {
+    lead: f64,
+    drop: f64,
+}
+
+/// Where each row's line is, and where the last row ends.
+struct Rows {
+    at: Vec<f64>,
+    end: f64,
+}
+
+/// Stack the rows under the headers, which end at `top`.
+fn plan(top: f64, rows: Vec<Row>) -> Rows {
+    let mut end = top;
+    let at = rows
+        .iter()
+        .map(|r| {
+            let y = end + r.lead;
+            end = y + r.drop;
+            y
+        })
+        .collect();
+    Rows { at, end }
 }
 
 pub fn arrange(spec: &Spec, m: &Measured, t: &Tuning, shapes_of: &dyn Fn(usize, Rect) -> Shape) -> Drawn {
@@ -143,27 +175,102 @@ pub fn arrange(spec: &Spec, m: &Measured, t: &Tuning, shapes_of: &dyn Fn(usize, 
         geo.nodes[i] = Rect::new(centre[k] - m.nodes[i].w / 2.0, top - m.nodes[i].h, centre[k] + m.nodes[i].w / 2.0, top);
     }
 
-    // Messages, top to bottom.
+    // Messages, top to bottom, each on the line its row was given.
+    // A frame's top and a section's line take room above the message they start at, outermost
+    // first; a frame's bottom takes room under its last message, innermost first.
+    let depth: Vec<usize> = (0..spec.frames.len()).map(|f| spec.frame_depth(f)).collect();
+    let mut opens: Vec<Vec<(usize, Option<usize>)>> = vec![Vec::new(); ends.len()];
+    let mut closes: Vec<Vec<usize>> = vec![Vec::new(); ends.len()];
+    for (f, fr) in spec.frames.iter().enumerate() {
+        opens[fr.first].push((f, None));
+        for (k, s) in fr.sections.iter().enumerate() {
+            opens[s.first].push((f, Some(k)));
+        }
+        closes[fr.last].push(f);
+    }
+    for o in opens.iter_mut() {
+        o.sort_by_key(|(f, _)| (depth[*f], *f));
+    }
+    for c in closes.iter_mut() {
+        c.sort_by_key(|f| (std::cmp::Reverse(depth[*f]), std::cmp::Reverse(*f)));
+    }
+    let hang = |e: usize| if ends[e].0 == ends[e].1 { 16.0 } else { 0.0 };
+    let rows = plan(top, (0..ends.len()).map(|e| Row { lead: STEP + OPEN * opens[e].len() as f64, drop: hang(e) + if closes[e].is_empty() { 0.0 } else { CLOSE + CLOSE_STEP * (closes[e].len() - 1) as f64 } }).collect());
+    let mut frames: Vec<FrameBox> = vec![FrameBox { rect: Rect::ZERO, tab: None, head: None, sections: Vec::new() }; spec.frames.len()];
+    let mut line_of: Vec<Vec<f64>> = spec.frames.iter().map(|f| vec![0.0; f.sections.len()]).collect();
+    for e in 0..ends.len() {
+        let start = rows.at[e] - STEP - OPEN * opens[e].len() as f64;
+        for (j, (f, section)) in opens[e].iter().enumerate() {
+            let y = start + 16.0 + OPEN * j as f64;
+            match section {
+                None => frames[*f].rect.y0 = y,
+                Some(k) => line_of[*f][*k] = y,
+            }
+        }
+        for (j, f) in closes[e].iter().enumerate() {
+            frames[*f].rect.y1 = rows.at[e] + hang(e) + CLOSE + CLOSE_STEP * j as f64;
+        }
+    }
+    // Side to side a frame takes in the lifelines its messages touch, the frames inside it,
+    // and its own words.
+    let mut inner_first: Vec<usize> = (0..spec.frames.len()).collect();
+    inner_first.sort_by_key(|f| (std::cmp::Reverse(depth[*f]), *f));
+    for &f in &inner_first {
+        let fr = &spec.frames[f];
+        let (mut x0, mut x1) = (f64::INFINITY, f64::NEG_INFINITY);
+        for e in fr.first..=fr.last {
+            let (a, b) = ends[e];
+            x0 = x0.min(centre[a.min(b)] - 16.0);
+            x1 = x1.max(centre[a.max(b)] + 16.0);
+            if a == b {
+                x1 = x1.max(centre[a] + LOOP + 8.0 + label_w(e) + 8.0);
+            }
+        }
+        for (g, o) in spec.frames.iter().enumerate() {
+            if depth[g] > depth[f] && fr.first <= o.first && o.last <= fr.last {
+                x0 = x0.min(frames[g].rect.x0 - 8.0);
+                x1 = x1.max(frames[g].rect.x1 + 8.0);
+            }
+        }
+        let (word, guard) = m.frame_label[f];
+        // The corner word in its tab, then the condition.
+        let tab = (word > 0.0).then(|| x0 + 8.0 + word + 12.0);
+        let words = match (tab, guard > 0.0) {
+            (Some(t), true) => t + 8.0 + guard + 6.0,
+            (Some(t), false) => t + 1.0,
+            (None, true) => x0 + 8.0 + guard + 6.0,
+            (None, false) => x0,
+        };
+        let mut need = words;
+        let mut sections = Vec::new();
+        for (k, w) in m.section_label[f].iter().enumerate() {
+            let y = line_of[f][k];
+            let end = x0 + 8.0 + w + 6.0;
+            need = need.max(end);
+            sections.push((y, (*w > 0.0).then(|| Rect::new(x0 + 1.0, y + 1.0, end, y + 1.0 + FRAME_HEAD))));
+        }
+        x1 = up(x1.max(need + 8.0), 8.0);
+        let (y0, y1) = (frames[f].rect.y0, frames[f].rect.y1);
+        frames[f] = FrameBox { rect: Rect::new(x0, y0, x1, y1), tab, head: (words > x0).then(|| Rect::new(x0 + 1.0, y0 + 1.0, words, y0 + 1.0 + FRAME_HEAD)), sections };
+    }
     let mut routes = Vec::new();
     let mut labels = Vec::new();
-    let mut y = top + STEP;
     for (e, (a, b)) in ends.iter().enumerate() {
+        let y = rows.at[e];
         let size = m.edge_label[e];
         let text = spec.edges[e].label.clone();
         if a == b {
             let x = centre[*a];
             routes.push(vec![Point::new(x, y), Point::new(x + LOOP, y), Point::new(x + LOOP, y + 16.0), Point::new(x, y + 16.0)]);
             labels.push(size.map(|(w, h)| Label { rect: Rect::new(x + LOOP + 8.0, y + 8.0 - h / 2.0, x + LOOP + 8.0 + w, y + 8.0 + h / 2.0), text: text.unwrap_or_default() }));
-            y += STEP + 16.0;
         } else {
             routes.push(vec![Point::new(centre[*a], y), Point::new(centre[*b], y)]);
             let next = if a < b { a + 1 } else { a - 1 };
             let mid = (centre[*a] + centre[next]) / 2.0;
             labels.push(size.map(|(w, h)| Label { rect: Rect::new(mid - w / 2.0, y - 5.0 - h, mid + w / 2.0, y - 5.0), text: text.unwrap_or_default() }));
-            y += STEP;
         }
     }
-    let bottom = y - STEP + 32.0;
+    let bottom = rows.end + 32.0;
     let lifelines: Vec<Option<(Point, Point)>> = (0..spec.nodes.len())
         .map(|i| {
             let x = centre[col_of(i)];
@@ -174,7 +281,7 @@ pub fn arrange(spec: &Spec, m: &Measured, t: &Tuning, shapes_of: &dyn Fn(usize, 
 
     // Notes: on a message, in a column to the right at the message's height; on a
     // lifeline, in rows under it; on a group, above its frame.
-    let mut right = geo.nodes.iter().chain(&geo.groups).map(|r| r.x1).fold(f64::NEG_INFINITY, f64::max);
+    let mut right = geo.nodes.iter().chain(&geo.groups).chain(frames.iter().map(|f| &f.rect)).map(|r| r.x1).fold(f64::NEG_INFINITY, f64::max);
     for l in labels.iter().flatten() {
         right = right.max(l.rect.x1);
     }
@@ -224,5 +331,5 @@ pub fn arrange(spec: &Spec, m: &Measured, t: &Tuning, shapes_of: &dyn Fn(usize, 
             None => {}
         }
     }
-    super::fit(geo, routes, labels, leaders, lifelines)
+    super::fit(geo, routes, labels, leaders, lifelines, frames)
 }

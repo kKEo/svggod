@@ -99,7 +99,7 @@ In text mode the same error is printed on stderr as `error[code]: message` follo
 | `input-too-large` | 3 | An input file or stdin is over 64 MB, the most that is read |
 | `malformed-spec`, `malformed-xml` | 3 | Input is not valid YAML/JSON or XML |
 | `invalid-mermaid`, `unsupported-mermaid`, `mermaid-source` | 3 | A Mermaid source has a line that cannot be read, is of a diagram type that is not translated, or was given to `edit` |
-| `invalid-spec`, `unknown-field`, `missing-field`, `invalid-value`, `duplicate-id`, `unknown-reference`, `group-cycle`, `group-overlap`, `at-outside-free`, `too-wide` | 3 | A spec failed validation; see [Spec reference](spec.md) |
+| `invalid-spec`, `unknown-field`, `missing-field`, `invalid-value`, `duplicate-id`, `unknown-reference`, `group-cycle`, `group-overlap`, `frame-overlap`, `at-outside-free`, `too-wide` | 3 | A spec failed validation; see [Spec reference](spec.md) |
 | `invalid-config`, `config-not-readable` | 3 | `svggod.toml` is invalid or unreadable; see [Configuration](configuration.md) |
 | `invalid-op`, `unknown-op`, `conflicting-ops`, `edit-breaks-xml`, `no-match` | 3 | An edit operation is malformed, clashes with another, would break the XML, or its target matches nothing |
 | `not-renderable` | 3 | `preview` cannot rasterize the file |

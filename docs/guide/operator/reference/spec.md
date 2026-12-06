@@ -20,6 +20,7 @@ Parsing is strict: an unknown key is an error with a did-you-mean hint, not sile
 | `edges` | list | no | empty | |
 | `groups` | list | no | empty | |
 | `notes` | list | no | empty | |
+| `frames` | list | no | empty | `sequence` only; at most 50; see [Frames](#frames) |
 | `steps` | list | no | empty | at most 20; see [Steps, focus, legend and caption](#steps-focus-legend-and-caption) |
 | `focus` | list of ids | no | empty | nodes, edges or groups |
 | `legend` | boolean or list | no | `false` | |
@@ -112,6 +113,26 @@ Groups nest: a group may list another group as a member. Membership must not for
 | `text` | string | yes | | 1 to 120 characters |
 | `side` | string | no | `right` | `top`, `right`, `bottom`, `left` |
 
+## Frames
+
+A frame is drawn round a run of messages in a `sequence` diagram: a loop, the branches of a choice, a part that may be skipped. It is not a group, which frames nodes.
+
+| Key | Type | Required | Default | Limit or values |
+|---|---|---|---|---|
+| `kind` | string | no | `plain` | `loop`, `alt`, `opt`, `par`, `critical`, `break`, `plain`; printed in the frame's corner, except `plain` |
+| `label` | string | no | | up to 60 characters; printed in square brackets after the kind |
+| `first` | string | yes | | id of the first message inside |
+| `last` | string | yes | | id of the last message inside; may be the same as `first` |
+| `sections` | list | no | empty | `alt`, `par` and `critical` only; each has `first` (required, a message id) and `label` |
+
+A frame holds every message from `first` to `last` in the order of `edges`, so `first` must not come after `last`. A message without an `id` is named `from--to`. A section starts at its `first` and runs to the next section or the end of the frame; it is drawn as a dashed line across the frame with its label under it. Sections are listed in order, each starting after the one before and after the frame's own `first`.
+
+Two frames are either apart or one holds all the messages of the other; anything else is rejected with `frame-overlap`. Of two frames round the same messages, the one listed first is the outer. Frames nest at most 6 deep.
+
+A frame is as wide as the lifelines its messages touch, the frames inside it and its own words need. It has no id: it cannot be named in `steps`, `focus` or a note, and it is dimmed when all its messages are. In the drawing it is the group `frame-N`, numbered from 1 in spec order.
+
+When `edit` removes a message that a frame or a section starts or ends at, the frame moves to the nearest message left inside it; a frame or section left with no messages is removed, and when the first part of a frame is the one left empty, the next section takes its place and gives the frame its label. Renaming a message renames it in the frames too.
+
 ## Steps, focus, legend and caption
 
 These keys add an explanation to the drawing. None of them moves a node: the layout of a spec is the same with and without them, except that an edge named by a step has room for its number beside the label.
@@ -148,6 +169,7 @@ Ids are unique across nodes, groups and edges together. After the shape is read,
 | `unknown-reference` | An edge endpoint, note target or group member names an id that is not defined (edge endpoints and members must be nodes or groups, not edges) |
 | `group-cycle` | Group membership loops |
 | `group-overlap` | A node or group belongs to two groups that are not nested |
+| `frame-overlap` | Two frames share some messages but neither holds all the messages of the other |
 | `at-outside-free` | `at` is set on a node in a diagram that is not `free` |
 | `too-wide` | The drawing exceeds `max_width` even at the tightest spacing (raised by `render`) |
 

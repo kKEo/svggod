@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 528 584" data-svggod="1" font-family="Inter, sans-serif">
+  <title>Signing in</title>
+  <desc>An app checks a password with the auth service; the two outcomes are framed as a choice, and a locked account ends the conversation early.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="10" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0 0L10 4L0 8Z" fill="#1f2937"/></marker>
+  </defs>
+  <rect x="0" y="0" width="528" height="584" fill="#ffffff"/>
+  <g id="node-user">
+    <line x1="72" y1="88" x2="72" y2="560" stroke="#6b7280" stroke-width="1" stroke-dasharray="4 4"/>
+    <rect x="24" y="40" width="96" height="48" rx="24" fill="#dbeafe" stroke="#1f2937" stroke-width="1.5"/>
+    <text x="72" y="69.09" text-anchor="middle" font-size="14" fill="#1f2937">User</text>
+  </g>
+  <g id="node-app">
+    <line x1="216" y1="88" x2="216" y2="560" stroke="#6b7280" stroke-width="1" stroke-dasharray="4 4"/>
+    <rect x="168" y="24" width="96" height="64" rx="8" fill="#dbeafe" stroke="#1f2937" stroke-width="1.5"/>
+    <line x1="168" y1="40" x2="264" y2="40" stroke="#1f2937" stroke-width="1.5"/>
+    <text x="216" y="69.09" text-anchor="middle" font-size="14" fill="#1f2937">App</text>
+  </g>
+  <g id="node-auth">
+    <line x1="440" y1="88" x2="440" y2="560" stroke="#6b7280" stroke-width="1" stroke-dasharray="4 4"/>
+    <rect x="376" y="40" width="128" height="48" rx="8" fill="#dbeafe" stroke="#1f2937" stroke-width="1.5"/>
+    <text x="440" y="69.09" text-anchor="middle" font-size="14" fill="#1f2937">Auth service</text>
+  </g>
+  <g id="frame-1">
+    <rect x="48" y="184" width="408" height="344" fill="none" stroke="#6b7280" stroke-width="1"/>
+    <rect x="49" y="185" width="135.59" height="20" fill="#ffffff"/>
+    <path d="M82.85 184 L82.85 198 L76.85 204 L48 204" fill="none" stroke="#6b7280" stroke-width="1"/>
+    <text x="56" y="199.37" font-size="12" fill="#6b7280">alt</text>
+    <text x="90.85" y="199.37" font-size="12" fill="#1f2937">[password ok]</text>
+    <line x1="48" y1="288" x2="456" y2="288" stroke="#6b7280" stroke-width="1" stroke-dasharray="6 4"/>
+    <rect x="49" y="289" width="124.51" height="20" fill="#ffffff"/>
+    <text x="56" y="303.37" font-size="12" fill="#1f2937">[wrong password]</text>
+  </g>
+  <g id="frame-2">
+    <rect x="56" y="408" width="176" height="64" fill="none" stroke="#6b7280" stroke-width="1"/>
+    <rect x="57" y="409" width="146.3" height="20" fill="#ffffff"/>
+    <path d="M110.67 408 L110.67 422 L104.67 428 L56 428" fill="none" stroke="#6b7280" stroke-width="1"/>
+    <text x="64" y="423.37" font-size="12" fill="#6b7280">break</text>
+    <text x="118.67" y="423.37" font-size="12" fill="#1f2937">[third failure]</text>
+  </g>
+  <g id="edge-enter">
+    <path d="M72 128 L216 128" fill="none" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="144" y="120.11" text-anchor="middle" font-size="12" fill="#1f2937">enter password</text>
+  </g>
+  <g id="edge-verify">
+    <path d="M216 168 L440 168" fill="none" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="328" y="160.11" text-anchor="middle" font-size="12" fill="#1f2937">verify</text>
+  </g>
+  <g id="edge-token">
+    <path d="M440 232 L216 232" fill="none" stroke="#1f2937" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+    <text x="328" y="224.11" text-anchor="middle" font-size="12" fill="#1f2937">token</text>
+  </g>
+  <g id="edge-welcome">
+    <path d="M216 272 L72 272" fill="none" stroke="#1f2937" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+    <text x="144" y="264.11" text-anchor="middle" font-size="12" fill="#1f2937">signed in</text>
+  </g>
+  <g id="edge-refused">
+    <path d="M440 336 L216 336" fill="none" stroke="#1f2937" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+    <text x="328" y="328.11" text-anchor="middle" font-size="12" fill="#1f2937">refused</text>
+  </g>
+  <g id="edge-count">
+    <path d="M216 376 L248 376 L248 392 L216 392" fill="none" stroke="#1f2937" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <text x="305.76" y="388.37" text-anchor="middle" font-size="12" fill="#1f2937">count the failure</text>
+  </g>
+  <g id="edge-locked">
+    <path d="M216 456 L72 456" fill="none" stroke="#1f2937" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+    <text x="144" y="448.11" text-anchor="middle" font-size="12" fill="#1f2937">account locked</text>
+  </g>
+  <g id="edge-retry">
+    <path d="M216 512 L72 512" fill="none" stroke="#1f2937" stroke-width="1.5" stroke-dasharray="6 4" marker-end="url(#arrow)"/>
+    <text x="144" y="504.11" text-anchor="middle" font-size="12" fill="#1f2937">try again</text>
+  </g>
+</svg>

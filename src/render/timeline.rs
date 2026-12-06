@@ -150,7 +150,7 @@ pub fn arrange(spec: &Spec, m: &Measured, theme: &Theme) -> Drawn {
     // The same rule as every other layout: small drawings get a narrow margin.
     let margin = |c: f64, slack: f64| [24.0, 16.0, 8.0].into_iter().find(|m| (m + slack) / (c + 2.0 * m) <= 0.13).unwrap_or(8.0);
     let (mx, my) = (margin(cw, (b.x0 - left).max(cw - (b.x1 - left))), margin(ch, (b.y0 - top).max(ch - (b.y1 - top))));
-    let mut d = Drawn { geo, routes: Vec::new(), labels: Vec::new(), leaders: Vec::new(), lifelines: vec![None; spec.nodes.len()], marks, axis, size: (cw + 2.0 * mx, ch + 2.0 * my) };
+    let mut d = Drawn { geo, routes: Vec::new(), labels: Vec::new(), leaders: Vec::new(), lifelines: vec![None; spec.nodes.len()], frames: Vec::new(), marks, axis, size: (cw + 2.0 * mx, ch + 2.0 * my) };
     d.shift(Vec2::new(mx - left, my - top));
     d
 }

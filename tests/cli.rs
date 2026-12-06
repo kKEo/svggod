@@ -2641,3 +2641,98 @@ fn mermaid_is_read_from_stdin_and_its_errors_are_input_errors() {
     let r = run(&["edit", "tests/fixtures/mermaid/orders.mmd", "--set", "#api.label=X", "--dry-run", "--format", "json"]);
     assert_eq!(r.json()["error"]["code"], "mermaid-source");
 }
+
+// ------------------------------------------------------------ frames round messages
+
+const FRAMED: &str = "version: 1\ndiagram: sequence\ntitle: T\nedges:\n  - {id: ask, from: a, to: b, label: ask}\n  - {id: accept, from: b, to: a, label: agreed}\n  - {id: think, from: b, to: b, label: think it over}\n  - {id: reject, from: b, to: a, label: declined}\n  - {id: bye, from: a, to: c, label: bye}\n";
+
+#[test]
+fn frames_hold_their_messages_and_nest() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = format!("{FRAMED}frames:\n  - {{kind: alt, label: fine, first: accept, last: reject, sections: [{{first: think, label: not sure}}]}}\n  - {{kind: loop, label: up to three times, first: think, last: think}}\n  - {{first: bye, last: bye}}\n");
+    fs::write(dir.path().join("f.yaml"), spec).unwrap();
+    let r = run_in(dir.path(), &["render", "f.yaml", "-o", "f.svg", "--profile", "strict", "--no-config"], None);
+    let v = r.json();
+    assert_eq!(v["findings"], serde_json::json!([]), "{v:#}");
+    let svg = fs::read_to_string(dir.path().join("f.svg")).unwrap();
+    for word in ["alt", "[fine]", "[not sure]", "loop", "[up to three times]"] {
+        assert!(svg.contains(&format!(">{word}<")), "missing text {word}");
+    }
+    let scene = run_in(dir.path(), &["inspect", "f.svg", "--depth", "1", "--fields", "id,bbox"], None).json();
+    let rect = |id: &str| -> [f64; 4] {
+        let e = scene["elements"].as_array().unwrap().iter().find(|e| e["id"] == id).unwrap_or_else(|| panic!("no {id}"));
+        let b: Vec<f64> = e["bbox"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect();
+        [b[0], b[1], b[0] + b[2], b[1] + b[3]]
+    };
+    let holds = |outer: [f64; 4], inner: [f64; 4]| outer[0] < inner[0] && outer[1] < inner[1] && outer[2] > inner[2] && outer[3] > inner[3];
+    let (alt, inner, plain) = (rect("frame-1"), rect("frame-2"), rect("frame-3"));
+    assert!(holds(alt, inner), "the loop sits inside the alt: {alt:?} {inner:?}");
+    for id in ["edge-accept", "edge-think", "edge-reject"] {
+        assert!(holds(alt, rect(id)), "{id} is inside the alt");
+    }
+    assert!(holds(inner, rect("edge-think")));
+    assert!(rect("edge-ask")[3] < alt[1] && alt[3] < plain[1] && holds(plain, rect("edge-bye")));
+    // the description says which messages are alternatives
+    let d = run_in(dir.path(), &["describe", "f.yaml", "--format", "text"], None).stdout;
+    assert!(d.contains("- Either (fine):\n  - b to a (agreed)") && d.contains("- Or (not sure):\n  - Repeated (up to three times):\n    - b to itself (think it over)"), "{d}");
+    // a spec without frames is drawn exactly as before they existed
+    fs::write(dir.path().join("plain.yaml"), FRAMED).unwrap();
+    run_in(dir.path(), &["render", "plain.yaml", "-o", "plain.svg", "--no-config"], None);
+    assert!(!fs::read_to_string(dir.path().join("plain.svg")).unwrap().contains("frame-"));
+}
+
+#[test]
+fn frames_that_make_no_sense_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let flow = "version: 1\ndiagram: flow\ntitle: T\nedges:\n  - {id: ask, from: a, to: b}\nframes:\n  - {first: ask, last: ask}\n".to_string();
+    let cases: Vec<(String, &str, &str)> = vec![
+        (flow, "invalid-spec", "frames"),
+        (format!("{FRAMED}frames:\n  - {{first: reject, last: accept}}\n"), "invalid-spec", "frames[0].last"),
+        (format!("{FRAMED}frames:\n  - {{first: a, last: accept}}\n"), "unknown-reference", "frames[0].first"),
+        (format!("{FRAMED}frames:\n  - {{first: accept, last: nope}}\n"), "unknown-reference", "frames[0].last"),
+        (format!("{FRAMED}frames:\n  - {{first: ask, last: think}}\n  - {{first: think, last: bye}}\n"), "frame-overlap", "frames[1]"),
+        (format!("{FRAMED}frames:\n  - {{kind: loop, first: ask, last: reject, sections: [{{first: accept}}]}}\n"), "invalid-spec", "frames[0].sections"),
+        (format!("{FRAMED}frames:\n  - {{kind: alt, first: accept, last: reject, sections: [{{first: accept}}]}}\n"), "invalid-spec", "frames[0].sections[0].first"),
+        (format!("{FRAMED}frames:\n  - {{kind: alt, first: ask, last: think, sections: [{{first: reject}}]}}\n"), "invalid-spec", "frames[0].sections[0].first"),
+        (format!("{FRAMED}frames:\n  - {{kind: maybe, first: ask, last: reject}}\n"), "invalid-value", "frames[0].kind"),
+        (format!("{FRAMED}frames:\n{}", "  - {first: ask, last: bye}\n".repeat(7)), "invalid-spec", "frames[6]"),
+        (format!("{FRAMED}frames:\n{}", "  - {first: ask, last: ask}\n".repeat(51)), "invalid-spec", "frames"),
+    ];
+    for (spec, code, path) in cases {
+        fs::write(dir.path().join("bad.yaml"), &spec).unwrap();
+        let r = run_in(dir.path(), &["render", "bad.yaml", "-o", "bad.svg", "--no-config"], None);
+        let v = r.json();
+        assert_eq!(r.code, 3, "{spec}\n{v:#}");
+        assert_eq!((v["error"]["code"].as_str(), v["error"]["path"].as_str()), (Some(code), Some(path)), "{spec}\n{v:#}");
+    }
+}
+
+#[test]
+fn spec_edits_keep_frames_round_the_messages_that_are_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let spec = format!("{FRAMED}frames:\n  - {{kind: alt, label: fine, first: accept, last: reject, sections: [{{first: think, label: not sure}}]}}\n  - {{kind: loop, first: think, last: think}}\n  - {{first: bye, last: bye}}\n");
+    let frames = |ops: &str| -> Value {
+        fs::write(dir.path().join("f.yaml"), &spec).unwrap();
+        let r = run_in(dir.path(), &["edit", "f.yaml", "--ops", "-", "--in-place"], Some(ops));
+        assert_eq!(r.code, 0, "{ops}: {}", r.stdout);
+        let d = run_in(dir.path(), &["describe", "f.yaml", "--format", "json"], None).json();
+        d["spec"]["frames"].clone()
+    };
+    // a renamed message is renamed in the frames
+    let f = frames(r##"[{"op": "rename-id", "target": "#think", "to": "ponder"}]"##);
+    assert_eq!(f[0]["sections"][0]["first"], "ponder", "{f:#}");
+    assert_eq!((f[1]["first"].as_str(), f[1]["last"].as_str()), (Some("ponder"), Some("ponder")), "{f:#}");
+    // a frame that began at a removed message begins at the next one; when its first part is
+    // left empty, the next section takes its place
+    let f = frames(r##"[{"op": "remove", "target": "#accept"}]"##);
+    assert_eq!((f[0]["first"].as_str(), f[0]["last"].as_str(), f[0]["label"].as_str()), (Some("think"), Some("reject"), Some("not sure")), "{f:#}");
+    assert!(f[0].get("sections").is_none(), "{f:#}");
+    // a frame left without messages goes, and so does everything a removed node touched
+    let f = frames(r##"[{"op": "remove", "target": "#think"}]"##);
+    assert_eq!(f.as_array().unwrap().len(), 2, "{f:#}");
+    assert_eq!(f[0]["sections"][0]["first"], "reject", "{f:#}");
+    let f = frames(r##"[{"op": "remove", "target": "#c"}]"##);
+    assert_eq!(f.as_array().unwrap().len(), 2, "{f:#}");
+    let f = frames(r##"[{"op": "remove", "target": "#b"}]"##);
+    assert_eq!(f, serde_json::json!([{"first": "bye", "last": "bye"}]), "{f:#}");
+}

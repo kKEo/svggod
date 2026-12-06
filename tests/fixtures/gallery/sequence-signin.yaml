@@ -1,0 +1,25 @@
+version: 1
+diagram: sequence
+title: Signing in
+description: An app checks a password with the auth service; the two outcomes are framed as a choice, and a locked account ends the conversation early.
+nodes:
+  - { id: user, label: User, kind: actor }
+  - { id: app, label: App, kind: client }
+  - { id: auth, label: Auth service, kind: service }
+edges:
+  - { id: enter, from: user, to: app, label: enter password }
+  - { id: verify, from: app, to: auth, label: verify }
+  - { id: token, from: auth, to: app, label: token, style: async }
+  - { id: welcome, from: app, to: user, label: signed in, style: async }
+  - { id: refused, from: auth, to: app, label: refused, style: async }
+  - { id: count, from: app, to: app, label: count the failure }
+  - { id: locked, from: app, to: user, label: account locked, style: async }
+  - { id: retry, from: app, to: user, label: try again, style: async }
+frames:
+  - kind: alt
+    label: password ok
+    first: token
+    last: retry
+    sections:
+      - { first: refused, label: wrong password }
+  - { kind: break, label: third failure, first: locked, last: locked }

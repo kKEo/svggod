@@ -148,15 +148,88 @@ fn rename_refs(doc: &mut Value, old: &str, new: &str) {
         }
     }
     list_mut(doc, "focus").iter_mut().for_each(swap_any);
-    for name in ["edges", "groups", "notes", "steps", "focus"] {
+    for f in list_mut(doc, "frames") {
+        for k in ["first", "last"] {
+            if let Some(v) = f.get_mut(k) {
+                swap_any(v);
+            }
+        }
+        for s in f.get_mut("sections").and_then(|s| s.as_array_mut()).into_iter().flatten() {
+            if let Some(v) = s.get_mut("first") {
+                swap_any(v);
+            }
+        }
+    }
+    for name in ["edges", "groups", "notes", "frames", "steps", "focus"] {
         if list_mut(doc, name).is_empty() {
             doc.as_object_mut().unwrap().remove(name);
         }
     }
 }
 
+/// Frames after messages were removed: a frame that began or ended at a removed message
+/// begins or ends at the nearest one left inside it, and a frame left empty goes.
+/// `before` is the ids of the messages as they were, in order.
+fn mend_frames(doc: &mut Value, before: &[String]) {
+    let left: Vec<String> = list_mut(doc, "edges").iter().map(edge_id).collect();
+    let place = |v: &Value| v.as_str().and_then(|id| before.iter().position(|b| b == id));
+    let stays = |i: usize| left.contains(&before[i]);
+    for f in list_mut(doc, "frames").iter_mut() {
+        let (Some(first), Some(last)) = (place(&f["first"]), place(&f["last"])) else { continue };
+        let inside: Vec<usize> = (first..=last).filter(|i| stays(*i)).collect();
+        let (Some(a), Some(b)) = (inside.first(), inside.last()) else {
+            *f = Value::Null;
+            continue;
+        };
+        f["first"] = Value::String(before[*a].clone());
+        f["last"] = Value::String(before[*b].clone());
+        // A section starts at the first message left in it, and one left empty goes. When
+        // the frame's first part is the one left empty, the next section takes its place:
+        // its label becomes the frame's.
+        let mut promoted: Option<Option<Value>> = None;
+        if let Some(sections) = f.get_mut("sections").and_then(|s| s.as_array_mut()) {
+            let starts: Vec<Option<usize>> = sections.iter().map(|s| place(&s["first"])).collect();
+            let mut kept = Vec::new();
+            for (k, s) in sections.iter().enumerate() {
+                let Some(from) = starts[k] else {
+                    kept.push(s.clone());
+                    continue;
+                };
+                let until = starts.iter().skip(k + 1).flatten().next().copied().unwrap_or(last + 1);
+                let Some(at) = (from..until).find(|i| stays(*i)) else { continue };
+                if at == *a {
+                    promoted = Some(s.get("label").cloned());
+                    continue;
+                }
+                let mut s = s.clone();
+                s["first"] = Value::String(before[at].clone());
+                kept.push(s);
+            }
+            *sections = kept;
+        }
+        let map = f.as_object_mut().unwrap();
+        match promoted {
+            Some(Some(label)) => {
+                map.insert("label".into(), label);
+            }
+            Some(None) => {
+                map.remove("label");
+            }
+            None => {}
+        }
+        if map.get("sections").and_then(|s| s.as_array()).is_some_and(|s| s.is_empty()) {
+            map.remove("sections");
+        }
+    }
+    list_mut(doc, "frames").retain(|f| !f.is_null());
+    if list_mut(doc, "frames").is_empty() {
+        doc.as_object_mut().unwrap().remove("frames");
+    }
+}
+
 /// Remove an id and everything that would dangle without it.
 fn remove(doc: &mut Value, id: &str, list: &str, at: usize) {
+    let before: Vec<String> = list_mut(doc, "edges").iter().map(edge_id).collect();
     list_mut(doc, list).remove(at);
     let mut vanished = vec![id.to_string()];
     if list != "edges" {
@@ -181,7 +254,8 @@ fn remove(doc: &mut Value, id: &str, list: &str, at: usize) {
         }
     }
     list_mut(doc, "focus").retain(|v| !dropped(v));
-    for name in ["edges", "groups", "notes", "steps", "focus"] {
+    mend_frames(doc, &before);
+    for name in ["edges", "groups", "notes", "frames", "steps", "focus"] {
         if list_mut(doc, name).is_empty() {
             doc.as_object_mut().unwrap().remove(name);
         }

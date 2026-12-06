@@ -154,6 +154,17 @@ struct E {
     line: usize,
 }
 
+/// A frame round messages, by their place among the edges.
+struct F {
+    kind: &'static str,
+    label: Option<String>,
+    first: Option<usize>,
+    last: usize,
+    /// Each later section: its label, and the message it starts at once one has come.
+    sections: Vec<(Option<String>, Option<usize>)>,
+    line: usize,
+}
+
 struct Build<'a> {
     name: &'a str,
     losses: Vec<Loss>,
@@ -163,6 +174,7 @@ struct Build<'a> {
     groups: Vec<G>,
     group_at: BTreeMap<String, usize>,
     edges: Vec<E>,
+    frames: Vec<F>,
     /// Target (a raw id), text, side, line.
     notes: Vec<(String, String, &'static str, usize)>,
     title: Option<String>,
@@ -172,7 +184,7 @@ struct Build<'a> {
 
 impl<'a> Build<'a> {
     fn new(name: &'a str) -> Self {
-        Build { name, losses: Vec::new(), seen: BTreeSet::new(), nodes: Vec::new(), node_at: BTreeMap::new(), groups: Vec::new(), group_at: BTreeMap::new(), edges: Vec::new(), notes: Vec::new(), title: None, description: None, down: false }
+        Build { name, losses: Vec::new(), seen: BTreeSet::new(), nodes: Vec::new(), node_at: BTreeMap::new(), groups: Vec::new(), group_at: BTreeMap::new(), edges: Vec::new(), frames: Vec::new(), notes: Vec::new(), title: None, description: None, down: false }
     }
 
     /// Note a kind of thing left out, once, at the first line that has it.
@@ -376,12 +388,14 @@ impl<'a> Build<'a> {
 
         // An edge is named after its ends; a second one between the same two takes a number.
         let mut edges = Vec::new();
+        let mut edge_ids: Vec<String> = Vec::new();
         for i in 0..self.edges.len() {
             let (from, to) = (ids[&self.edges[i].from].clone(), ids[&self.edges[i].to].clone());
             let (style, arrow, line) = (self.edges[i].style, self.edges[i].arrow, self.edges[i].line);
             let label = self.edges[i].label.clone().map(|l| self.clip(&l, 40, line, "edge labels"));
             let plain = format!("{from}--{to}");
             let id = claim(plain.clone(), &mut taken);
+            edge_ids.push(id.clone());
             let short = match (style, arrow) {
                 ("sync", "end") => Some("->"),
                 ("async", "end") => Some("-->"),
@@ -417,6 +431,46 @@ impl<'a> Build<'a> {
         }
         if !edges.is_empty() {
             root.insert("edges".into(), Value::Array(edges));
+        }
+
+        let mut frames = Vec::new();
+        for f in std::mem::take(&mut self.frames) {
+            let Some(first) = f.first else {
+                self.lose(f.line, "frames with no messages in them");
+                continue;
+            };
+            let mut m = Map::new();
+            if f.kind != "plain" {
+                m.insert("kind".into(), json!(f.kind));
+            }
+            if let Some(l) = f.label.filter(|l| !l.is_empty()) {
+                m.insert("label".into(), json!(self.clip(&l, 60, f.line, "frame labels")));
+            }
+            m.insert("first".into(), json!(edge_ids[first]));
+            m.insert("last".into(), json!(edge_ids[f.last]));
+            let mut sections = Vec::new();
+            let mut after = first;
+            for (label, at) in f.sections {
+                // A branch with no messages has nothing to stand over.
+                let Some(at) = at.filter(|at| *at > after) else {
+                    self.lose(f.line, "branches of a frame with no messages in them");
+                    continue;
+                };
+                after = at;
+                let mut s = Map::new();
+                s.insert("first".into(), json!(edge_ids[at]));
+                if let Some(l) = label.filter(|l| !l.is_empty()) {
+                    s.insert("label".into(), json!(self.clip(&l, 60, f.line, "frame labels")));
+                }
+                sections.push(Value::Object(s));
+            }
+            if !sections.is_empty() {
+                m.insert("sections".into(), Value::Array(sections));
+            }
+            frames.push(Value::Object(m));
+        }
+        if !frames.is_empty() {
+            root.insert("frames".into(), Value::Array(frames));
         }
 
         let mut notes = Vec::new();
@@ -815,14 +869,40 @@ fn note_parts(rest: &str) -> Option<(&'static str, &str, &str)> {
     Some((side, target.split(',').next().unwrap_or("").trim(), text))
 }
 
+/// What an `end` closes.
+enum Open {
+    /// A frame round messages, by its place in `Build::frames`.
+    Frame(usize),
+    /// A box round participants: its title, and the group made for it once it has a member.
+    Box(Option<String>, Option<usize>),
+    /// A frame past the limits of the spec; its messages are kept.
+    Skipped,
+}
+
+/// The title of `box <colour> <title>`: the colour, which the spec has no place for, is taken off.
+fn box_title(rest: &str) -> (Option<String>, bool) {
+    const COLOURS: &[&str] = &["transparent", "aqua", "black", "blue", "brown", "cyan", "gold", "gray", "green", "grey", "lime", "magenta", "navy", "orange", "pink", "purple", "red", "silver", "teal", "violet", "white", "yellow"];
+    let rest = rest.trim();
+    let lower = rest.to_ascii_lowercase();
+    let cut = if lower.starts_with("rgb") {
+        rest.find(')').map(|i| i + 1)
+    } else {
+        let word = lower.split_whitespace().next().unwrap_or("");
+        (word.starts_with('#') || COLOURS.contains(&word) || COLOURS.iter().any(|c| word.strip_prefix("light").or(word.strip_prefix("dark")) == Some(c))).then_some(word.len())
+    };
+    let title = clean(&rest[cut.unwrap_or(0)..]);
+    ((!title.is_empty()).then_some(title), cut.is_some_and(|c| c > 0 && !lower.starts_with("transparent")))
+}
+
 fn sequence(b: &mut Build, lines: &[(usize, &str)]) -> Result<(), AppError> {
+    let mut open: Vec<Open> = Vec::new();
     for (line, t) in lines {
         if b.common(t) {
             continue;
         }
         let word = t.split_whitespace().next().unwrap_or("");
         let rest = t[word.len()..].trim();
-        let declare = |b: &mut Build, kind: Option<&'static str>, rest: &str| -> Result<(), AppError> {
+        let declare = |b: &mut Build, open: &mut Vec<Open>, kind: Option<&'static str>, rest: &str| -> Result<(), AppError> {
             let (raw, label) = match rest.split_once(" as ") {
                 Some((id, l)) => (id.trim(), Some(clean(l))),
                 None => (rest, None),
@@ -830,14 +910,23 @@ fn sequence(b: &mut Build, lines: &[(usize, &str)]) -> Result<(), AppError> {
             if raw.is_empty() {
                 return Err(bad(b.name, *line, format!("a participant needs a name in '{t}'.")));
             }
-            b.node(raw, label, kind, None, *line)
+            // A participant declared in a box belongs to the box's group, made on first use.
+            let mut parent = None;
+            if let Some(Open::Box(title, group)) = open.iter_mut().rev().find(|o| matches!(o, Open::Box(..))) {
+                if group.is_none() {
+                    let name = format!("box {}", b.groups.len() + 1);
+                    *group = Some(b.group(&name, title.clone(), None, *line)?);
+                }
+                parent = *group;
+            }
+            b.node(raw, label, kind, parent, *line)
         };
         match word {
-            "participant" => declare(b, None, rest)?,
-            "actor" => declare(b, Some("actor"), rest)?,
+            "participant" => declare(b, &mut open, None, rest)?,
+            "actor" => declare(b, &mut open, Some("actor"), rest)?,
             "create" => match rest.split_once(char::is_whitespace) {
-                Some(("participant", r)) => declare(b, None, r.trim())?,
-                Some(("actor", r)) => declare(b, Some("actor"), r.trim())?,
+                Some(("participant", r)) => declare(b, &mut open, None, r.trim())?,
+                Some(("actor", r)) => declare(b, &mut open, Some("actor"), r.trim())?,
                 _ => return Err(bad(b.name, *line, format!("'{t}' is not understood."))),
             },
             "title" | "title:" => b.title = Some(clean(rest.trim_start_matches(':'))),
@@ -851,7 +940,41 @@ fn sequence(b: &mut Build, lines: &[(usize, &str)]) -> Result<(), AppError> {
                 b.notes.push((target.to_string(), text, side, *line));
                 b.lose(*line, "the place of a note among the messages: it is drawn beside its participant");
             }
-            "loop" | "alt" | "else" | "opt" | "par" | "and" | "critical" | "option" | "break" | "rect" | "end" | "box" => b.lose(*line, "frames around messages (loop, alt, opt, par, critical, break, rect, box); the messages inside are kept"),
+            "box" => {
+                let (title, coloured) = box_title(rest);
+                if coloured {
+                    b.lose(*line, "the colours of boxes and rect frames");
+                }
+                open.push(Open::Box(title, None));
+            }
+            "loop" | "alt" | "opt" | "par" | "critical" | "break" | "rect" => {
+                let depth = open.iter().filter(|o| matches!(o, Open::Frame(_))).count();
+                if depth >= crate::spec::MAX_FRAME_DEPTH || b.frames.len() >= crate::spec::MAX_FRAMES {
+                    b.lose(*line, &format!("frames past the limits of a spec ({} frames, {} deep); the messages inside are kept", crate::spec::MAX_FRAMES, crate::spec::MAX_FRAME_DEPTH));
+                    open.push(Open::Skipped);
+                } else {
+                    let (kind, label) = if word == "rect" {
+                        b.lose(*line, "the colours of boxes and rect frames");
+                        ("plain", None)
+                    } else {
+                        (word, Some(clean(rest)).filter(|l| !l.is_empty()))
+                    };
+                    let kind = ["loop", "alt", "opt", "par", "critical", "break", "plain"].into_iter().find(|k| *k == kind).unwrap_or("plain");
+                    b.frames.push(F { kind, label, first: None, last: 0, sections: Vec::new(), line: *line });
+                    open.push(Open::Frame(b.frames.len() - 1));
+                }
+            }
+            "else" | "and" | "option" => match open.last() {
+                Some(Open::Frame(f)) if matches!(b.frames[*f].kind, "alt" | "par" | "critical") => {
+                    let f = *f;
+                    b.frames[f].sections.push((Some(clean(rest)).filter(|l| !l.is_empty()), None));
+                }
+                Some(Open::Skipped) => {}
+                _ => return Err(bad(b.name, *line, format!("'{word}' has no frame to split: it belongs inside 'alt', 'par' or 'critical'."))),
+            },
+            "end" => {
+                open.pop();
+            }
             "activate" | "deactivate" => b.lose(*line, "activation bars"),
             "autonumber" => b.lose(*line, "message numbers (autonumber)"),
             "destroy" => b.lose(*line, "the end of a participant (destroy)"),
@@ -880,7 +1003,18 @@ fn sequence(b: &mut Build, lines: &[(usize, &str)]) -> Result<(), AppError> {
                 };
                 b.node(from, None, None, None, *line)?;
                 b.node(to, None, None, None, *line)?;
+                let at = b.edges.len();
                 b.edge(from, to, Some(clean(text)), if dashed { "async" } else { "sync" }, ends, *line)?;
+                for o in &open {
+                    if let Open::Frame(f) = o {
+                        let frame = &mut b.frames[*f];
+                        frame.first.get_or_insert(at);
+                        frame.last = at;
+                        if let Some(section) = frame.sections.last_mut() {
+                            section.1.get_or_insert(at);
+                        }
+                    }
+                }
             }
         }
     }
@@ -1122,6 +1256,32 @@ mod tests {
         assert_eq!(d["nodes"], json!([{"id": "u", "label": "User", "kind": "actor"}, {"id": "app", "label": "App"}, {"id": "auth", "label": "Auth"}]));
         assert_eq!(d["edges"], json!(["u -> app: sign in", "app -> auth: verify", "auth --> app: token", {"id": "app--auth-2", "from": "app", "to": "auth", "label": "refresh", "style": "async"}, "app --> u: signed in"]));
         assert_eq!(d["notes"], json!([{"attach": "auth", "text": "Tokens last one hour"}]));
+        assert_eq!(d["frames"], json!([{"kind": "loop", "label": "every hour", "first": "app--auth-2", "last": "app--auth-2"}]));
+    }
+
+    #[test]
+    fn sequence_frames_branches_and_boxes() {
+        let src = "sequenceDiagram\n  box Purple Front\n  participant A\n  end\n  box Empty\n  end\n  A->>B: ask\n  alt fine\n    B-->>A: yes\n    par\n      A->>C: one\n    and second\n      A->>D: two\n    end\n  else broken\n    B-->>A: no\n  else\n  end\n  rect rgb(0,0,0)\n    A->>B: bye\n  end\n  opt never\n  end\n";
+        let t = translate(src, "t.mmd").unwrap();
+        let d = &t.doc;
+        assert_eq!(d["groups"], json!([{"id": "box-1", "label": "Front", "members": ["a"]}]));
+        assert_eq!(
+            d["frames"],
+            json!([
+                {"kind": "alt", "label": "fine", "first": "b--a", "last": "b--a-2", "sections": [{"first": "b--a-2", "label": "broken"}]},
+                {"kind": "par", "first": "a--c", "last": "a--d", "sections": [{"first": "a--d", "label": "second"}]},
+                {"first": "a--b-2", "last": "a--b-2"},
+            ])
+        );
+        let what: Vec<&str> = t.left_out.iter().map(|l| l.what.as_str()).collect();
+        assert_eq!(what, ["the colours of boxes and rect frames", "branches of a frame with no messages in them", "frames with no messages in them"]);
+        crate::spec::parse(d).unwrap();
+        assert!(translate("sequenceDiagram\n  A->>B: x\n  else y\n", "t.mmd").is_err());
+        // Past the depth a spec allows, the frame goes and its messages stay.
+        let deep = format!("sequenceDiagram\n{}  A->>B: x\n{}", "  loop l\n".repeat(8), "  end\n".repeat(8));
+        let t = translate(&deep, "t.mmd").unwrap();
+        assert_eq!(t.doc["frames"].as_array().unwrap().len(), crate::spec::MAX_FRAME_DEPTH);
+        crate::spec::parse(&t.doc).unwrap();
     }
 
     #[test]
